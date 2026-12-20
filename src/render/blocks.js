@@ -235,7 +235,7 @@ export function createBlocks(scene, assets, state) {
     setPortrait(portrait) {
       for (const p of depthPlates) {
         p.position.x = portrait ? wx(WORLD.shaftX) : -(W / 2) - 0.95;
-        p.position.z = portrait ? -0.47 : 0.54;
+        p.position.z = portrait ? -0.2 : 0.54;          // in front of the hoist cable, behind the digger
         p.scale.setScalar(portrait ? 0.56 : 1);
       }
       for (const p of noticePlates) p.visible = !portrait;
