@@ -1,7 +1,7 @@
 {
   "name": "COLD START",
   "short_name": "COLD START",
-  "description": "Earth's core has stopped. Dig to the centre of the planet and restart it.",
+  "description": "COLD START by HaveAnApp. Earth's core has stopped. Dig to the centre of the planet and restart it.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

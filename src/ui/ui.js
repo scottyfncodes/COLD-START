@@ -35,7 +35,7 @@ export function createUi({ sim, view, settings, actions }) {
     'objective', 'objective-title', 'objective-detail', 'radio', 'radio-from', 'radio-text', 'hint', 'btn-menu',
     'btn-charge', 'charge-count', 'btn-hoist', 'hoist-label', 'camp', 'tab-catalogue', 'tab-log', 'stores',
     'catalogue', 'log', 'btn-descend', 'incident', 'incident-cause', 'incident-lost', 'report', 'report-stats',
-    'btn-report-close', 'menu', 'btn-sound', 'btn-music', 'btn-quit', 'btn-resume']) dom[id] = $(id);
+    'btn-report-close', 'menu', 'btn-sound', 'btn-music', 'btn-quit', 'btn-resume', 'btn-export', 'btn-import', 'import-file']) dom[id] = $(id);
   const hoistGlyph = dom['btn-hoist'].querySelector('.glyph');
   const actionsBox = dom['btn-hoist'].parentElement;
 
@@ -182,6 +182,16 @@ export function createUi({ sim, view, settings, actions }) {
   dom['btn-sound'].addEventListener('click', () => { actions.setSetting('sound', !settings.sound); syncMenu(); actions.sound('ui'); });
   dom['btn-music'].addEventListener('click', () => { actions.setSetting('music', !settings.music); syncMenu(); actions.sound('ui'); });
   dom['btn-quit'].addEventListener('click', () => { openMenu(false); actions.quit(); });
+  dom['btn-export'].addEventListener('click', () => { actions.sound('ui'); actions.exportSave(); });
+  dom['btn-import'].addEventListener('click', () => dom['import-file'].click());
+  dom['import-file'].addEventListener('change', async () => {
+    const file = dom['import-file'].files[0];
+    dom['import-file'].value = '';
+    if (!file) return;
+    const ok = file.size <= 2_000_000 && actions.importSave(await file.text());
+    openMenu(false);
+    hint(ok ? 'Dig imported.' : 'That file is not a COLD START dig.', 4);
+  });
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Escape') return;
     if (rt.mode === 'camp' && !menuOpen) actions.descend(); else openMenu(!menuOpen);

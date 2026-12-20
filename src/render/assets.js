@@ -12,6 +12,7 @@ const TEXTURES = {
   sky: ['assets/materials/sky_equirect.png', { srgb: true }],
   oceanNormals: ['assets/models/ocean_normal_flipbook.png', { repeat: false }],
   oceanFoam: ['assets/models/ocean_foam_flipbook.png', { repeat: false }],
+  energy: ['assets/fx/energy_flipbook.png', { srgb: true, repeat: false }],
 };
 
 function loadGlb(url) {

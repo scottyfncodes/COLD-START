@@ -103,6 +103,20 @@ async function boot() {
       audio.onEvents([{ type: 'bought' }]);
       tellStory(); save();
     },
+    exportSave() {
+      const url = URL.createObjectURL(new Blob([serialize(state)], { type: 'application/json' }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: `cold-start-dig-${state.maxDepth}m.json` });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+    // An imported file is as untrusted as anything else read back: it goes through the same validation.
+    importSave(text) {
+      const loaded = deserialize(text);
+      if (!loaded) return false;
+      Object.assign(state, loaded);
+      sim.reset(); ui.reset(); start(); view.snapCamera(); save();
+      return true;
+    },
     pause(on) { paused = on; if (on) { input.clear(); save(); } },
     setSetting(key, on) {
       settings[key] = on;
@@ -210,6 +224,8 @@ async function boot() {
     get depth() { return Math.max(0, rt.cy + 1); },
     get blocksDug() { return state.stats.blocks; },
     get funding() { return state.funding; },
+    get score() { return state.maxDepth; },
+    get time() { return state.clock; },
     get anomalyRevealed() { return rt.anomalyRevealed; },
     debug: { scene(name) { if (!scenes[name]) throw new Error(`no scene ${name}`); scenes[name](); return true; } },
   };

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>COLD START</title>
 <meta name="description" content="Earth's core has stopped. Dig to the centre of the planet and restart it. One planet. One shovel. No pressure.">
+<meta name="author" content="HaveAnApp">
 <meta name="theme-color" content="#0d1318">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -60,7 +61,7 @@
       </dl>
       <button id="btn-start" class="btn primary big" type="button">Begin dig</button>
       <button id="btn-new" class="btn text" type="button" hidden>Abandon this dig and start a new one</button>
-      <p class="credit"><span data-haveanapp>by HaveAnApp</span></p>
+      <p class="credit"><a data-haveanapp href="https://haveanapp.com" target="_blank" rel="noopener">by HaveAnApp</a></p>
     </div>
   </section>
 
@@ -156,9 +157,12 @@
       <h2>Paused</h2>
       <button id="btn-sound" class="btn row" type="button" aria-pressed="true">Sound <b>On</b></button>
       <button id="btn-music" class="btn row" type="button" aria-pressed="true">Music <b>On</b></button>
+      <button id="btn-export" class="btn row" type="button">Export this dig <b>File</b></button>
+      <button id="btn-import" class="btn row" type="button">Import a dig <b>File</b></button>
+      <input id="import-file" type="file" accept="application/json,.json" hidden aria-label="Dig file to import">
       <button id="btn-quit" class="btn row" type="button">Save and return to title</button>
       <button id="btn-resume" class="btn primary big" type="button">Resume</button>
-      <p class="credit">COLD START · Phase One · <span data-haveanapp>by HaveAnApp</span></p>
+      <p class="credit">COLD START · Phase One · <a data-haveanapp href="https://haveanapp.com" target="_blank" rel="noopener">by HaveAnApp</a></p>
     </div>
   </section>
 </main>

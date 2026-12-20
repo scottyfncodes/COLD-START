@@ -38,6 +38,13 @@ export function createView(canvas, assets, sim) {
   const flash = new THREE.PointLight('#ffd08a', 0, 16, 1.4);
   scene.add(flash);
 
+  // the discharge where the tool meets the thing that is not rock: a 6 x 6 flipbook, 32 frames
+  const energyTex = assets.energy.clone(); energyTex.needsUpdate = true; energyTex.repeat.set(1 / 6, 1 / 6);
+  const energy = new THREE.Sprite(new THREE.SpriteMaterial({ map: energyTex, color: '#ffcf9a', blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true, opacity: 0 }));
+  energy.visible = false; energy.renderOrder = 5;
+  scene.add(energy);
+  let energyT = -1;
+
   const cam = { x: 0, y: 2, dist: 24, lookY: 2, aspect: 1, halfH: 8 };
   let time = 0, quality = 1;
 
@@ -105,7 +112,10 @@ export function createView(canvas, assets, sim) {
         case 'water': fx.chips(wx(e.x), wy(e.y) + 0.3, '#7fc4e0', 6, { speed: 3, size: 0.6 }); break;
         case 'drain': case 'reveal': case 'heal': case 'arrived': case 'camp': blocks.markDirty(); break;
         case 'incident': fx.kick(0.5); break;
-        case 'anomaly': fx.kick(0.3); break;
+        case 'anomaly':
+          fx.kick(0.3);
+          energy.position.set(wx(e.x), wy(e.y) + 0.45, 1.2); energyT = 0;
+          break;
         default: break;
       }
     }
@@ -193,6 +203,16 @@ export function createView(canvas, assets, sim) {
       const fuse = sim.rt.charges[0];
       chargeMat.emissiveIntensity = fuse ? (Math.sin(time * (10 + (1.4 - fuse.t) * 26)) > 0 ? 2.5 : 0) : 0;
       flash.intensity *= Math.exp(-dt * 12);
+
+      if (energyT >= 0) {
+        energyT += dt;
+        const life = 3.2, frame = Math.floor(energyT * 24) % 32;
+        energyTex.offset.set((frame % 6) / 6, 1 - (Math.floor(frame / 6) + 1) / 6);
+        energy.material.opacity = Math.min(1, energyT * 6) * Math.max(0, 1 - energyT / life);
+        energy.scale.setScalar(3.2 + energyT * 1.6);
+        energy.visible = true;
+        if (energyT >= life) { energyT = -1; energy.visible = false; }
+      }
 
       renderer.render(scene, camera);
     },

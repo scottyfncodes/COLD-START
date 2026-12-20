@@ -3,6 +3,7 @@
 //   BASE_URL=https://… npm run test:e2e   against a deployment
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { serve } from '../../tools/serve.mjs';
 
@@ -119,4 +120,29 @@ test('a missing asset ends in a readable notice, not a blank screen', { skip: !!
   assert.match(await page.textContent('#error-title'), /could not start/i);
   assert.equal(await page.isVisible('#error-retry'), true);
   await context.close();
+});
+
+test('a dig can be exported to a file and imported into a fresh browser', async () => {
+  const first = await open(DESKTOP);
+  await ready(first.page);
+  await first.page.click('#btn-start');
+  await first.page.evaluate(() => window.__game.debug.scene('dig'));
+  await first.page.click('#btn-menu');
+  const [download] = await Promise.all([first.page.waitForEvent('download'), first.page.click('#btn-export')]);
+  const saved = await readFile(await download.path());      // the file goes when its context closes
+  assert.match(download.suggestedFilename(), /^cold-start-dig-22m\.json$/);
+  await first.context.close();
+
+  const second = await open(DESKTOP);
+  await ready(second.page);
+  await second.page.click('#btn-start');
+  await second.page.click('#btn-menu');
+  await second.page.setInputFiles('#import-file', { name: 'dig.json', mimeType: 'application/json', buffer: saved });
+  await second.page.waitForFunction(() => window.__game.depth === 22 && window.__game.state === 'playing');
+  await second.page.click('#btn-menu');
+  await second.page.setInputFiles('#import-file', { name: 'junk.json', mimeType: 'application/json', buffer: Buffer.from('{"v":1,"cells":"nope"}') });
+  await second.page.waitForFunction(() => /not a COLD START dig/.test(document.getElementById('hint').textContent));
+  assert.equal((await game(second.page)).depth, 22, 'a bad file changes nothing');
+  assert.deepEqual(second.errors, []);
+  await second.context.close();
 });

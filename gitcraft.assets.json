@@ -54,6 +54,36 @@
    "sha256": "d0420f7f77099c7598169517cf7c05a553cbaaa497c734bc9f5164344a8a4ce6",
    "task": "audio.sfx.splash"
   },
+  "assets/brand/logo.svg": {
+   "format": "svg",
+   "role": "logo",
+   "sha256": "1b039d60d0fffcb71e57611866cadd70907f8f00ae378e8e0bf63a69d7db8cd0",
+   "task": "foundation.identity"
+  },
+  "assets/brand/palette.json": {
+   "format": "json",
+   "role": "palette",
+   "sha256": "9fe793c5b719aabb49f770e2e151c229cc842faf3128a8d8cee7461e51fac744",
+   "task": "foundation.identity"
+  },
+  "assets/fx/energy_atlas.json": {
+   "format": "json",
+   "role": "atlas (TexturePacker hash: Phaser, PixiJS)",
+   "sha256": "b11c6d2e6e99bdd25f5b8bb411efdcc64fd48789e83ec67b7728fbc175289de2",
+   "task": "vfx.energy"
+  },
+  "assets/fx/energy_flipbook.json": {
+   "format": "json",
+   "role": "flipbook_meta",
+   "sha256": "4f532bf569de5e6b93ff056ab962fda3c3a174134df3d82ffa1915a2153ac4b3",
+   "task": "vfx.energy"
+  },
+  "assets/fx/energy_flipbook.png": {
+   "format": "png",
+   "role": "flipbook",
+   "sha256": "514151b5ffa89aa2d80f936118c4e4ef1332d58b2306da15fa9ee9456972bd15",
+   "task": "vfx.energy"
+  },
   "assets/materials/sand.material.json": {
    "format": "json",
    "role": "material",
