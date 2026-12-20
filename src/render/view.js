@@ -117,6 +117,7 @@ export function createView(canvas, assets, sim) {
         case 'water': fx.chips(wx(e.x), wy(e.y) + 0.3, '#7fc4e0', 6, { speed: 3, size: 0.6 }); break;
         case 'drain': case 'reveal': case 'heal': case 'arrived': case 'camp': blocks.markDirty(); break;
         case 'incident': fx.kick(0.5); break;
+        case 'pulse': fx.kick(0.05 + e.near * 0.12); break;
         case 'anomaly':
           fx.kick(0.3);
           energy.position.set(wx(e.x), wy(e.y) + 0.45, 1.2); energyT = 0;

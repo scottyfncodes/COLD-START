@@ -163,6 +163,8 @@ export function createAudio(settings) {
           case 'smelted': if (e.audible) burst({ type: 'bandpass', freq: 2200, q: 5, dur: 0.3, volume: 0.2, tone: 1200, toneDur: 0.3, toneVol: 0.12 }); break;
           case 'incident': play('explosion', { volume: 0.7, rate: 0.6 }); break;
           case 'anomaly': clank(); burst({ freq: 120, dur: 2.5, volume: 0.5, tone: 48, toneDur: 3, toneVol: 0.7, sweep: 0.9 }); break;
+          case 'pulse': burst({ freq: 90, dur: 0.5, volume: 0.25 + e.near * 0.4, tone: 44 - e.near * 8, toneDur: 0.7, toneVol: 0.5 + e.near * 0.4, sweep: 0.6 }); break;
+          case 'closeCall': play('coin', { volume: 0.5, rate: 1.3 }); break;
           case 'bought': play('powerup', { volume: 0.55 }); break;
           case 'radio': burst({ type: 'bandpass', freq: 1800, q: 4, dur: 0.12, volume: 0.12 }); break;
           default: break;

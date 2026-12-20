@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>COLD START</title>
 <meta name="description" content="Earth's core has stopped. Dig to the centre of the planet and restart it. One planet. One shovel. No pressure.">
 <meta name="author" content="HaveAnApp">
@@ -63,6 +63,7 @@
       </dl>
       <button id="btn-start" class="btn primary big" type="button">Begin dig</button>
       <button id="btn-new" class="btn text" type="button" hidden>Abandon this dig and start a new one</button>
+      <p id="title-record" class="record-line" hidden></p>
       <p class="credit"><a data-haveanapp href="https://haveanapp.com" target="_blank" rel="noopener">by HaveAnApp</a></p>
     </div>
   </section>
@@ -111,17 +112,19 @@
   <section id="camp" class="sheet" hidden aria-label="Surface camp">
     <header class="sheet-head">
       <div>
-        <p class="eyebrow">Field office · Form 12-A</p>
+        <p class="eyebrow">Field office</p>
         <h2>Requisitions</h2>
       </div>
       <div class="tabs" role="tablist">
         <button id="tab-catalogue" class="tab" role="tab" aria-selected="true" type="button">Catalogue</button>
         <button id="tab-log" class="tab" role="tab" aria-selected="false" type="button">Log</button>
+        <button id="tab-record" class="tab" role="tab" aria-selected="false" type="button">Record</button>
       </div>
     </header>
     <div class="stores" id="stores"></div>
     <div class="sheet-body" id="catalogue"></div>
     <div class="sheet-body" id="log" hidden></div>
+    <div class="sheet-body" id="record" hidden></div>
     <footer class="sheet-foot">
       <button id="btn-descend" class="btn primary big" type="button">Descend ▾</button>
     </footer>

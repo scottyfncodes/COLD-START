@@ -15,6 +15,9 @@ export function globalTemp(state) {
   return Math.max(CLIMATE.floor_c, t);
 }
 
+// The global mean before any tap, at a given moment on the play clock.
+export const tempAt = (clock) => Math.max(CLIMATE.floor_c, CLIMATE.start_c + CLIMATE.per_minute_c * (clock / 60));
+
 // 0 chilly, 1 frost, 2 freezing, 3 frozen over, 4 deep freeze
 export function stageOf(temp) {
   let stage = 0;

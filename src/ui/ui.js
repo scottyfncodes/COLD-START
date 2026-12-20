@@ -3,11 +3,13 @@
 // Anything that came out of a save (log text) is written with textContent, never as markup.
 
 import { layerAt } from '../game/materials.js';
-import { packCount, packCap } from '../game/state.js';
+import { packCount, packCap, smeltTime } from '../game/state.js';
 import { globalTemp, stageOf, STAGE_NAMES, formatTemp } from '../game/climate.js';
 import { visibleItems, canBuy, missing, RESOURCE_NAMES } from '../game/economy.js';
 import { objective, refusal } from '../game/story.js';
-import { ECONOMY, CLIMATE } from '../game/config.js';
+import { CLIMATE } from '../game/config.js';
+import { currentOrder, canFill } from '../game/orders.js';
+import { COMMENDATIONS, earnedCount, grade, allowance } from '../game/career.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -26,20 +28,20 @@ const INCIDENTS = {
 };
 const VERB = { tool: 'Requisition', gear: 'Requisition', machine: 'Build', consumable: 'Buy' };
 
-export function createUi({ sim, view, settings, actions }) {
+export function createUi({ sim, view, settings, career, actions }) {
   const { state, rt } = sim;
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   const dom = {};
   for (const id of ['loading', 'loading-bar', 'error', 'error-title', 'error-text', 'error-retry', 'title', 'title-temp',
     'btn-start', 'btn-new', 'hud', 'depth-value', 'layer-name', 'funding-value', 'pack', 'temp-value', 'temp-stage',
     'objective', 'objective-title', 'objective-detail', 'radio', 'radio-from', 'radio-text', 'hint', 'btn-menu',
-    'btn-charge', 'charge-count', 'btn-hoist', 'hoist-label', 'camp', 'tab-catalogue', 'tab-log', 'stores',
-    'catalogue', 'log', 'btn-descend', 'incident', 'incident-cause', 'incident-lost', 'report', 'report-stats',
+    'btn-charge', 'charge-count', 'btn-hoist', 'hoist-label', 'camp', 'tab-catalogue', 'tab-log', 'tab-record', 'stores',
+    'catalogue', 'log', 'record', 'title-record', 'btn-descend', 'incident', 'incident-cause', 'incident-lost', 'report', 'report-stats',
     'btn-report-close', 'menu', 'btn-sound', 'btn-music', 'btn-quit', 'btn-resume', 'btn-export', 'btn-import', 'import-file']) dom[id] = $(id);
   const hoistGlyph = dom['btn-hoist'].querySelector('.glyph');
   const actionsBox = dom['btn-hoist'].parentElement;
 
-  let shownFunding = state.funding, packSig = '', objSig = '', campSig = '', storesSig = '', logSig = '';
+  let shownFunding = state.funding, packSig = '', objSig = '', campSig = '', storesSig = '', logSig = '', recordSig = '';
   let tab = 'catalogue', menuOpen = false, confirmNew = 0, introHint = false;
   const radio = { queue: [], t: 0 };
   let hintT = 0, titleT = 0;
@@ -84,7 +86,7 @@ export function createUi({ sim, view, settings, actions }) {
   }
   function furnaceLine() {
     const f = state.furnace;
-    if (f.job) return [`${Math.round((f.t / ECONOMY.smelt_s) * 100)}%`, f.job === 'iron' ? 'Smelting steel' : 'Smelting copper', true];
+    if (f.job) return [`${Math.round((f.t / smeltTime(state)) * 100)}%`, f.job === 'iron' ? 'Smelting steel' : 'Smelting copper', true];
     if (state.stores.iron + state.stores.copper === 0) return ['Idle', 'Furnace: no ore', false];
     return ['Cold', 'Furnace: no coal', false];
   }
@@ -103,12 +105,47 @@ export function createUi({ sim, view, settings, actions }) {
       dom.stores.append(box);
     }
   }
+  // The open purchase order heads the sheet: the one card that pays instead of costing.
+  const orderSig = () => { const o = currentOrder(state); return o ? `#${o.n}:${state.stores[o.item]}` : ''; };
+  function orderCard() {
+    const o = currentOrder(state);
+    if (!o) return null;
+    const ok = canFill(state), have = Math.min(state.stores[o.item], o.qty);
+    const card = el('article', ok ? 'item order ready' : 'item order');
+    const head = el('div');
+    head.append(el('p', 'form', `PURCHASE ORDER No. ${o.n}`), el('h3', null, `${o.qty} ${o.name}`));
+    const btn = el('button', ok ? 'btn primary' : 'btn', 'Deliver');
+    btn.type = 'button'; btn.disabled = !ok;
+    btn.addEventListener('click', () => actions.fillOrder());
+    const costs = el('div', 'costs');
+    costs.append(el('span', ok ? 'cost' : 'cost short', `${o.name} ${have}/${o.qty}`), el('span', 'cost', `Pays §${o.pay}`));
+    card.append(head, btn, el('p', 'effect', 'The Bureau buys from stores. The next order is larger and pays more.'), costs);
+    return card;
+  }
+  function renderRecord() {
+    const sig = `${earnedCount(career)}:${career.leases}:${career.best}`;
+    if (sig === recordSig) return;
+    recordSig = sig;
+    dom.record.textContent = '';
+    const head = el('article', 'service');
+    head.append(el('p', 'label', 'Service record · kept between leases'), el('h3', null, grade(career)),
+      el('p', 'memo', `Leases completed ${career.leases} · Fastest tap ${career.best == null ? 'none on file' : clock(career.best)} · Field allowance on the next lease §${allowance(career)}`));
+    dom.record.append(head);
+    for (const c of COMMENDATIONS) {
+      const got = !!career.earned[c.id];
+      const row = el('article', got ? 'citation earned' : 'citation');
+      row.append(el('h3', null, c.name), el('span', 'stamp', got ? 'Awarded' : 'Open'), el('p', null, c.text));
+      dom.record.append(row);
+    }
+  }
   function renderCatalogue() {
     const items = visibleItems(state);
-    const sig = items.map((it) => `${it.id}${it.owned(state) ? 'o' : ''}${canBuy(state, it) ? 'y' : ''}${JSON.stringify(missing(state, it))}`).join('|') + state.charges;
+    const sig = items.map((it) => `${it.id}${it.owned(state) ? 'o' : ''}${canBuy(state, it) ? 'y' : ''}${JSON.stringify(missing(state, it))}`).join('|') + state.charges + orderSig();
     if (sig === campSig) return;
     campSig = sig;
     dom.catalogue.textContent = '';
+    const order = orderCard();
+    if (order) dom.catalogue.append(order);
     const open = items.filter((it) => !it.owned(state)), owned = items.filter((it) => it.owned(state));
     for (const it of open) {
       const ok = canBuy(state, it), lack = missing(state, it);
@@ -147,8 +184,10 @@ export function createUi({ sim, view, settings, actions }) {
     tab = next;
     dom['tab-catalogue'].setAttribute('aria-selected', String(tab === 'catalogue'));
     dom['tab-log'].setAttribute('aria-selected', String(tab === 'log'));
-    show(dom.catalogue, tab === 'catalogue'); show(dom.log, tab === 'log');
+    dom['tab-record'].setAttribute('aria-selected', String(tab === 'record'));
+    show(dom.catalogue, tab === 'catalogue'); show(dom.log, tab === 'log'); show(dom.record, tab === 'record');
   }
+  dom['tab-record'].addEventListener('click', () => { actions.sound('ui'); setTab('record'); });
   dom['tab-catalogue'].addEventListener('click', () => { actions.sound('ui'); setTab('catalogue'); });
   dom['tab-log'].addEventListener('click', () => { actions.sound('ui'); setTab('log'); });
   dom['btn-descend'].addEventListener('click', () => actions.descend());
@@ -202,7 +241,7 @@ export function createUi({ sim, view, settings, actions }) {
   dom['btn-new'].addEventListener('click', () => {
     if (performance.now() - confirmNew < 4000) { confirmNew = 0; actions.newDig(); return; }
     confirmNew = performance.now();
-    setText(dom['btn-new'], `Press again to abandon ${state.maxDepth} m of work`);
+    setText(dom['btn-new'], state.built.tap ? 'Press again to hand back this lease' : `Press again to abandon ${state.maxDepth} m of work`);
   });
   dom['btn-hoist'].addEventListener('click', () => actions.hoist());
   dom['btn-charge'].addEventListener('click', () => actions.charge());
@@ -234,15 +273,21 @@ export function createUi({ sim, view, settings, actions }) {
     title(hasSave) {
       show(dom.loading, false);
       setText(dom['btn-start'], hasSave ? `Resume dig · ${state.maxDepth} m` : 'Begin dig');
-      setText(dom['btn-new'], 'Abandon this dig and start a new one');
+      setText(dom['btn-new'], state.built.tap ? 'Sign a new lease' : 'Abandon this dig and start a new one');
       show(dom['btn-new'], hasSave);
+      const n = earnedCount(career);
+      show(dom['title-record'], career.leases > 0);
+      if (career.leases > 0) {
+        dom['title-record'].textContent = '';
+        dom['title-record'].append(el('b', null, grade(career)), ` · ${n} of ${COMMENDATIONS.length} commendations`);
+      }
       confirmNew = 0; radio.queue.length = 0; show(dom.radio, false); show(dom.hint, false);
       show(dom.title, true);
       dom.title.setAttribute('data-ready', '');
       dom['btn-start'].focus({ preventScroll: true });
     },
     reset() {
-      shownFunding = state.funding; packSig = objSig = campSig = storesSig = logSig = ''; introHint = false;
+      shownFunding = state.funding; packSig = objSig = campSig = storesSig = logSig = recordSig = ''; introHint = false;
       radio.queue.length = 0; radio.t = 0; hintT = 0; show(dom.radio, false);
     },
     menuOpen: () => menuOpen,
@@ -265,6 +310,7 @@ export function createUi({ sim, view, settings, actions }) {
             v.classList.remove('tick'); void v.offsetWidth; v.classList.add('tick');
             break;
           }
+          case 'closeCall': hint(`Near miss logged. Hazard pay §${e.pay}.`, 3); break;
           case 'unload': hint(`Unloaded ${e.total} to stores. Royalty §${e.royalty}.`, 2.2); break;
           case 'incident':
             setText(dom['incident-cause'], INCIDENTS[e.cause] || 'Incident');
@@ -318,7 +364,7 @@ export function createUi({ sim, view, settings, actions }) {
       setText(dom['funding-value'], String(Math.round(shownFunding)));
       renderPack();
       setText(dom['temp-value'], formatTemp(temp));
-      setText(dom['temp-stage'], `${STAGE_NAMES[stageOf(temp)]} ${state.built.tap ? '▾ slowed' : '▼'}`);
+      setText(dom['temp-stage'], `${STAGE_NAMES[stageOf(temp)]} ${state.built.tap ? '▾' : '▼'}`);
 
       const obj = objective(state);
       const sig = obj.title + obj.detail;
@@ -344,7 +390,7 @@ export function createUi({ sim, view, settings, actions }) {
         } else if (introHint && state.stats.blocks > 0 && hintT > 10) hintT = 0.4;
       }
 
-      if (camp) { renderStores(); if (tab === 'catalogue') renderCatalogue(); else renderLog(); }
+      if (camp) { renderStores(); if (tab === 'catalogue') renderCatalogue(); else if (tab === 'log') renderLog(); else renderRecord(); }
 
       // hint and radio timers
       if (hintT > 0) { hintT -= dt; if (hintT <= 0) hintT = 0; }

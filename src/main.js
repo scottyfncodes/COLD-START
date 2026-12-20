@@ -5,6 +5,8 @@ import { M } from './game/materials.js';
 import { newState, serialize, deserialize } from './game/state.js';
 import { createSim } from './game/sim.js';
 import { buy } from './game/economy.js';
+import { fillOrder } from './game/orders.js';
+import { CAREER_KEY, deserializeCareer, serializeCareer, fileLease, allowance } from './game/career.js';
 import { advanceStory, recordCurio } from './game/story.js';
 import { globalTemp, freeze01 } from './game/climate.js';
 import { loadAssets } from './render/assets.js';
@@ -54,6 +56,7 @@ async function boot() {
   const saved = deserialize(readStore(SAVE_KEY) || '');
   const state = saved || newState();
   const settings = loadSettings();
+  const career = deserializeCareer(readStore(CAREER_KEY) || '');
   const canvas = $('view');
   const sim = createSim(state);
   const view = createView(canvas, assets, sim);
@@ -78,18 +81,31 @@ async function boot() {
     for (const entry of advanceStory(state)) ui.say(entry);
   }
 
+  // The service record is filed whenever a lease could have earned something new.
+  function file() {
+    const before = career.leases;
+    const fresh = fileLease(career, state);
+    if (!fresh.length && career.leases === before) return;
+    writeStore(CAREER_KEY, serializeCareer(career));
+    for (const c of fresh) {
+      const entry = { from: `Commendation: ${c.name}`, text: `The citation reads: “${c.text}” Entered on your service record.`, at: state.clock, kind: 'find' };
+      state.log.push(entry); ui.say(entry);
+    }
+  }
+
   function start() {
     audio.unlock();
     sim.begin();
     if (state.flags.anomaly && !state.flags.reportSeen) { rt.mode = 'reveal'; rt.revealT = 8; rt.anomalyRevealed = true; }
     view.markDirty();
-    tellStory();
+    tellStory(); file();
   }
 
   const actions = {
     start() { audio.ui(); start(); },
     newDig() {
       Object.assign(state, newState());
+      state.funding = allowance(career);            // the field allowance a service record has earned
       sim.reset(); ui.reset(); view.markDirty();
       audio.ui(); start(); save();
     },
@@ -101,7 +117,13 @@ async function boot() {
     buy(id) {
       if (!buy(state, id)) return;
       audio.onEvents([{ type: 'bought' }]);
-      tellStory(); save();
+      tellStory(); file(); save();
+    },
+    fillOrder() {
+      const order = fillOrder(state);
+      if (!order) return;
+      audio.onEvents([{ type: 'unload' }]);
+      tellStory(); file(); save();
     },
     exportSave() {
       const url = URL.createObjectURL(new Blob([serialize(state)], { type: 'application/json' }));
@@ -125,12 +147,13 @@ async function boot() {
     },
     sound(kind) { if (kind === 'ui') audio.ui(); else audio.onEvents([{ type: kind }]); },
   };
-  const ui = createUi({ sim, view, settings, actions });
+  const ui = createUi({ sim, view, settings, career, actions });
 
   function handle(events) {
     if (!events.length) return;
     for (const e of events) {
-      if (e.type === 'curio') { const entry = recordCurio(state, e.n); if (entry) ui.say(entry); }
+      if (e.type === 'curio') { const entry = recordCurio(state, e.n); if (entry) ui.say(entry); file(); }
+      else if (e.type === 'closeCall') file();
       else if (e.type === 'smelted') e.audible = rt.mode === 'camp';
       else if (e.type === 'camp' || e.type === 'anomaly' || e.type === 'drained') saveT = AUTOSAVE_S;
     }
@@ -213,6 +236,14 @@ async function boot() {
       stage(30, () => { state.tool = 1; state.lampTier = 1; state.clock = 500; state.pack.iron = 3; });
       state.cells[idx(WORLD.shaftX, 26)] = M.BOULDER;
       rt.boulders.push({ x: WORLD.shaftX, y: 26, t: 0.5, falling: false, vy: 0 });
+    },
+    works() {
+      stage(-1, () => {
+        deep(); state.maxDepth = WORLD.anomalyRow; state.built.tap = true; state.tapClock = 1100;
+        Object.assign(state.flags, { anomaly: true, reportSeen: true });
+        Object.assign(state.stores, { steel: 9, copperBar: 6, iron: 4 });
+      });
+      sim.openCamp();
     },
     report() {
       stage(WORLD.anomalyRow - 1, deep);

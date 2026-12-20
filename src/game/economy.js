@@ -74,6 +74,14 @@ export const CATALOGUE = [
     apply: (s) => { s.lampTier = 2; },
   },
   {
+    id: 'hearth', form: '20-B', name: 'Furnace No. 2', kind: 'machine',
+    desc: 'Bessie has a sister. They are not speaking, which has not affected output.',
+    effect: 'A second hearth. Everything smelts twice as fast.',
+    cost: { steel: 6, copperBar: 4, funding: 300 },
+    visible: (s) => s.tool >= 2, owned: (s) => s.built.hearth,
+    apply: (s) => { s.built.hearth = true; },
+  },
+  {
     id: 'pump', form: '24-A', name: 'Dewatering pump', kind: 'machine',
     desc: 'Nameplate reads BIG SIP. Nobody will say who ordered the nameplate.',
     effect: 'Drains the aquifer by itself, a row at a time.',

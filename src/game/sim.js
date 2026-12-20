@@ -2,9 +2,9 @@
 // No rendering and no DOM. update(dt, input) advances the world and returns the events that
 // happened, which the renderer, audio and UI turn into feedback.
 
-import { WORLD, FEEL, TOOLS, HAZARD, ECONOMY } from './config.js';
+import { WORLD, FEEL, TOOLS, HAZARD, ECONOMY, PULSE } from './config.js';
 import { M, MATERIALS, isSolid, isOre } from './materials.js';
-import { packCount, packCap, lampRadius } from './state.js';
+import { packCount, packCap, lampRadius, smeltTime } from './state.js';
 import { CURIO_ROWS } from './worldgen.js';
 
 const { width: W, rows: H } = WORLD;
@@ -29,6 +29,7 @@ export function createSim(state) {
     revealT: 0,
     anomalyRevealed: false,
     throttle: 0,
+    pulseT: PULSE.far_s * 0.5,
     time: 0,
     events: [],
   });
@@ -273,6 +274,12 @@ export function createSim(state) {
         state.cells[idx(b.x, by)] = M.BOULDER;
         rt.boulders.splice(i, 1);
         emit('boulderLand', { x: b.x, y: by });
+        // It came down in the next cell and the digger is still standing: that is worth something.
+        if (rt.mode === 'playing' && Math.abs(b.x - rt.cx) <= 1 && Math.abs(by - rt.cy) <= 1) {
+          state.stats.closeCalls++;
+          state.funding += HAZARD.close_call_pay;
+          emit('closeCall', { x: b.x, y: by, pay: HAZARD.close_call_pay });
+        }
       }
     }
   }
@@ -314,7 +321,7 @@ export function createSim(state) {
         }
       } else {
         f.t += dt;
-        if (f.t >= ECONOMY.smelt_s) {
+        if (f.t >= smeltTime(state)) {
           const out = f.job === 'iron' ? 'steel' : 'copperBar';
           state.stores[out]++; f.job = null; f.t = 0;
           emit('smelted', { item: out });
@@ -333,6 +340,16 @@ export function createSim(state) {
         if (!drained) { state.flags.drained = true; emit('drained'); }
       }
     }
+  }
+
+  // Deep enough, the digger feels the return line knocking: slow at first, quicker the closer it is.
+  function updatePulse(dt) {
+    if (rt.cy < PULSE.fromRow) return;
+    const near = Math.min(1, (rt.cy - PULSE.fromRow) / (WORLD.anomalyRow - 1 - PULSE.fromRow));
+    rt.pulseT -= dt;
+    if (rt.pulseT > 0) return;
+    rt.pulseT = PULSE.far_s + (PULSE.near_s - PULSE.far_s) * near;
+    emit('pulse', { near });
   }
 
   // Events raised between updates (a button that calls descend(), say) are delivered with the next one.
@@ -389,6 +406,7 @@ export function createSim(state) {
       default: break;
     }
     if (rt.mode !== 'camp' && rt.mode !== 'title') { updateBoulders(dt); updateCharges(dt); }
+    if (rt.mode === 'playing') updatePulse(dt);
   }
 
   return {

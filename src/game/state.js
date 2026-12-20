@@ -1,15 +1,15 @@
 // The whole saved game in one plain object, plus (de)serialisation with validation.
 // Anything read back from storage is untrusted: it is checked field by field and clamped.
 
-import { WORLD, SAVE_VERSION, PACK_SIZES, LAMP_RADII, TOOLS, MAX_CHARGES } from './config.js';
+import { WORLD, SAVE_VERSION, PACK_SIZES, LAMP_RADII, TOOLS, MAX_CHARGES, ECONOMY } from './config.js';
 import { MATERIALS } from './materials.js';
 import { generate } from './worldgen.js';
 
 const CELLS = WORLD.width * WORLD.rows;
 const ITEMS = ['coal', 'iron', 'copper'];
 const STORES = ['coal', 'iron', 'copper', 'steel', 'copperBar'];
-const BUILDS = ['furnace', 'pump', 'lift', 'tap'];
-const FLAGS = ['hitRock', 'hitGranite', 'hitWater', 'anomaly', 'reportSeen', 'firstHoist', 'drained'];
+const BUILDS = ['furnace', 'hearth', 'pump', 'lift', 'tap'];
+const FLAGS = ['hitRock', 'hitGranite', 'hitWater', 'anomaly', 'reportSeen', 'firstHoist', 'drained', 'filed'];
 
 export function newState(seed = (Math.random() * 0x7fffffff) | 0) {
   return {
@@ -25,9 +25,10 @@ export function newState(seed = (Math.random() * 0x7fffffff) | 0) {
     pack: { coal: 0, iron: 0, copper: 0 },
     stores: { coal: 0, iron: 0, copper: 0, steel: 0, copperBar: 0 },
     funding: 0,
-    built: { furnace: false, pump: false, lift: false, tap: false },
+    built: { furnace: false, hearth: false, pump: false, lift: false, tap: false },
     furnace: { fuel: 0, job: null, t: 0 },
     pumpT: 0,
+    orders: 0,         // purchase orders filled on this lease
     maxDepth: 0,
     clock: 0,          // seconds of play: the planet cools on this
     tapClock: null,    // clock value when the thermal tap came on
@@ -35,13 +36,14 @@ export function newState(seed = (Math.random() * 0x7fffffff) | 0) {
     told: {},          // story beats already delivered
     curios: [],        // indices of curios found
     log: [],           // radio and discovery log, newest last
-    stats: { blocks: 0, hoists: 0, incidents: 0, ore: 0 },
+    stats: { blocks: 0, hoists: 0, incidents: 0, ore: 0, closeCalls: 0 },
   };
 }
 
 export const packCount = (s) => s.pack.coal + s.pack.iron + s.pack.copper;
 export const packCap = (s) => PACK_SIZES[s.packTier];
 export const lampRadius = (s) => LAMP_RADII[s.lampTier];
+export const smeltTime = (s) => ECONOMY.smelt_s * (s.built.hearth ? ECONOMY.hearth_factor : 1);
 
 function toBase64(bytes) {
   let bin = '';
@@ -86,6 +88,7 @@ export function deserialize(text) {
     s.furnace.job = raw.furnace?.job === 'iron' || raw.furnace?.job === 'copper' ? raw.furnace.job : null;
     s.furnace.t = num(raw.furnace?.t, 0, 60, 0);
     s.pumpT = num(raw.pumpT, 0, 60, 0);
+    s.orders = int(raw.orders, 0, 9999);
     s.maxDepth = int(raw.maxDepth, 0, WORLD.rows);
     s.clock = num(raw.clock, 0, 1e7, 0);
     s.tapClock = raw.tapClock == null ? null : num(raw.tapClock, 0, 1e7, 0);

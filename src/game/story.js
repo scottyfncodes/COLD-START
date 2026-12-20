@@ -4,6 +4,7 @@
 import { WORLD, TOOLS } from './config.js';
 import { CATALOGUE, missing, RESOURCE_NAMES } from './economy.js';
 import { globalTemp, stageOf } from './climate.js';
+import { currentOrder } from './orders.js';
 
 export const DIRECTOR = 'Director Halvorsen, B.P.M.';
 export const BROADCAST = 'Surface broadcast';
@@ -29,7 +30,10 @@ function costLine(state, id) {
 // What the HUD's NEXT line says: always the one thing that moves the dig forward.
 export function objective(state) {
   const s = state;
-  if (s.built.tap) return { title: 'Phase One complete', detail: 'The camp is warm. The planet is not. Phase Two is pending funding.' };
+  if (s.built.tap) {
+    const o = currentOrder(s);
+    return { title: `Purchase order No. ${o.n}`, detail: `${o.name} ${Math.min(s.stores[o.item], o.qty)}/${o.qty} · pays §${o.pay}. Phase One is complete. The planet is still cooling.` };
+  }
   if (s.flags.anomaly) return { title: 'Build the thermal tap', detail: costLine(s, 'tap') };
   if (s.flags.drained || (s.maxDepth > WORLD.aquifer[1] + 1)) return { title: 'Keep digging', detail: 'The rock is getting warm. Nobody upstairs expected that.' };
   if (s.built.pump) return { title: 'Pump running', detail: 'The aquifer is draining. Dig through when it is dry.' };
@@ -60,6 +64,8 @@ const BEATS = [
     text: 'Pickaxe issued. If you find iron or coal, bring it up. We are told a furnace can do something with it.' },
   { id: 'furnace', when: (s) => s.built.furnace, from: DIRECTOR,
     text: 'Furnace No. 1 is lit. It will smelt whatever you bring it, unattended. This is the first thing here that works without you.' },
+  { id: 'orders', when: (s) => s.stores.steel >= 1 || s.orders > 0, from: DIRECTOR,
+    text: 'Steel. The Bureau will buy any it has not thought of a use for: purchase orders are on the sheet. So is the drill, which also wants steel. Your call.' },
   { id: 'd30', when: (s) => s.maxDepth >= 30, from: DIRECTOR,
     text: 'Thirty metres. Accounts would like it noted that you are now the deepest item on the balance sheet.' },
   { id: 'granite', when: (s) => s.flags.hitGranite && s.tool < 2, from: DIRECTOR,
@@ -74,8 +80,12 @@ const BEATS = [
     text: 'Pump is running. It will drain the aquifer without supervision. Please do not supervise it.' },
   { id: 'lift', when: (s) => s.built.lift, from: DIRECTOR,
     text: 'Bucket line commissioned. Ore now leaves the hole without you. You are free to concentrate on the hole.' },
+  { id: 'hearth', when: (s) => s.built.hearth, from: DIRECTOR,
+    text: 'Furnace No. 2 is lit. Output has doubled. So, we are told, has the argument.' },
   { id: 'warm', when: (s) => s.maxDepth >= WORLD.warmRow + 4, from: DIRECTOR,
     text: 'The rock at your depth is warmer than the model allows. The model has been asked to explain itself.' },
+  { id: 'knock', when: (s) => s.maxDepth >= 98, from: DIRECTOR,
+    text: 'Seismology reports a knock from directly below you. Regular. They would like it on record that it is not them.' },
   { id: 'd105', when: (s) => s.maxDepth >= 105, from: DIRECTOR,
     text: 'Instruments say there is something regular below you. Rock is not regular. Proceed.' },
   { id: 'anomaly', when: (s) => s.flags.anomaly, from: DIRECTOR,
