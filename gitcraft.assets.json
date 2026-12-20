@@ -1,0 +1,312 @@
+{
+ "assets": {
+  "assets/audio/ambience_cave.ogg": {
+   "format": "ogg",
+   "role": "ambience",
+   "sha256": "4e10baa1fb83a5e3459f837716e70da8ce81735cb290c9812ad54499ba3768be",
+   "task": "audio.ambience.cave"
+  },
+  "assets/audio/ambience_ocean.ogg": {
+   "format": "ogg",
+   "role": "ambience",
+   "sha256": "413cc244f3868b5c08579e9c0d3a70cece5768f645ca871e89bcefadfebe1307",
+   "task": "audio.ambience.ocean"
+  },
+  "assets/audio/click.ogg": {
+   "format": "ogg",
+   "role": "sfx",
+   "sha256": "ed51cc965c59cd3554bde5adf0f8f892d9134dd36d93f66eb51bfc6303f9b9e4",
+   "task": "audio.sfx.click"
+  },
+  "assets/audio/coin.ogg": {
+   "format": "ogg",
+   "role": "sfx",
+   "sha256": "b44b035f6cdb001aca763462c2813d12b8286bea8f0734deca1197e6c5cc87d6",
+   "task": "audio.sfx.coin"
+  },
+  "assets/audio/explosion.ogg": {
+   "format": "ogg",
+   "role": "sfx",
+   "sha256": "6e39e3caae8c465982a29d4e6756792e038825d2dc8ea718418e8646b546408f",
+   "task": "audio.sfx.explosion"
+  },
+  "assets/audio/hit.ogg": {
+   "format": "ogg",
+   "role": "sfx",
+   "sha256": "3c4e3390a12c73a4fcfc82b57a63433f2abc5907146a01280b247c2448bd9c92",
+   "task": "audio.sfx.hit"
+  },
+  "assets/audio/music.ogg": {
+   "format": "ogg",
+   "role": "music",
+   "sha256": "5c6e2584a16866f4be57d95e185082899786bc47a65a615e5064f6bf7621507e",
+   "task": "audio.music"
+  },
+  "assets/audio/powerup.ogg": {
+   "format": "ogg",
+   "role": "sfx",
+   "sha256": "adc67daccc975d5f435f1ce3ba7d6f1cd70b43f9c0a9709437c4bf330b33b877",
+   "task": "audio.sfx.powerup"
+  },
+  "assets/audio/splash.ogg": {
+   "format": "ogg",
+   "role": "sfx",
+   "sha256": "d0420f7f77099c7598169517cf7c05a553cbaaa497c734bc9f5164344a8a4ce6",
+   "task": "audio.sfx.splash"
+  },
+  "assets/materials/sand.material.json": {
+   "format": "json",
+   "role": "material",
+   "sha256": "7b7f46a7cc6c0ad2140c5197c83184300fb2ac9e2b65e7518c6ad914c5cd1922",
+   "task": "materials.sand"
+  },
+  "assets/materials/sand_ao.png": {
+   "format": "png",
+   "role": "ao",
+   "sha256": "aa7d2b40b5d53e2af57da4c74df2b814b1cef23aa272412a35614a6041b75fc9",
+   "task": "materials.sand"
+  },
+  "assets/materials/sand_basecolor.png": {
+   "format": "png",
+   "role": "basecolor",
+   "sha256": "b32f3e5c88c9c9b60683d07bdf9be59c6e2db1817e6440814c8f36df4fece7d0",
+   "task": "materials.sand"
+  },
+  "assets/materials/sand_height16.png": {
+   "format": "png",
+   "role": "height",
+   "sha256": "8cb37374c2a1858402398ace351da44c0ccb9b0d4525a3bb2c87d71f6d6064af",
+   "task": "materials.sand"
+  },
+  "assets/materials/sand_metallic.png": {
+   "format": "png",
+   "role": "metallic",
+   "sha256": "ef2a4c8949cdab1ef24e678bdb88cc276b1fd75e62066e47011c2ce53996efe6",
+   "task": "materials.sand"
+  },
+  "assets/materials/sand_normal.png": {
+   "format": "png",
+   "role": "normal (opengl)",
+   "sha256": "b2ee9437d25bd1bfa14d83fe108a58a60378c09df550bf1c145e0ae914f20d5f",
+   "task": "materials.sand"
+  },
+  "assets/materials/sand_orm.png": {
+   "format": "png",
+   "role": "orm (R=AO G=roughness B=metallic, glTF)",
+   "sha256": "fb0cd83797e05353915040436d4d2fb53b191e96defdba842fa8133be151fbda",
+   "task": "materials.sand"
+  },
+  "assets/materials/sand_roughness.png": {
+   "format": "png",
+   "role": "roughness",
+   "sha256": "0d6f8ad2c0756881bd815176cefcacae5e3319d3ce0758f7c86106dab75adaf6",
+   "task": "materials.sand"
+  },
+  "assets/materials/sky.sky.json": {
+   "format": "json",
+   "role": "lighting",
+   "sha256": "df922ed97b1558dd4d222f7183daf1617aa79b7b922da716298ebcee253c4281",
+   "task": "world.sky"
+  },
+  "assets/materials/sky_equirect.png": {
+   "format": "png",
+   "role": "equirect",
+   "sha256": "8d8558c0de80fdf38c15ca0189fc789d0a5235c5b666ad6af17fa0e9eaa6ca57",
+   "task": "world.sky"
+  },
+  "assets/materials/sky_nx.png": {
+   "format": "png",
+   "role": "cube:nx",
+   "sha256": "9f03ca4e8ed06d2371bd2c12bfeb2f662e3841036935c3b2780776f492d6e121",
+   "task": "world.sky"
+  },
+  "assets/materials/sky_ny.png": {
+   "format": "png",
+   "role": "cube:ny",
+   "sha256": "b5e7d0b437dd9b8aa4c0f99d256868e80118e8273953c7e9e6c83802841d6011",
+   "task": "world.sky"
+  },
+  "assets/materials/sky_nz.png": {
+   "format": "png",
+   "role": "cube:nz",
+   "sha256": "d55db6a908456cee8a8ae86a17d0319a8ee70fb9664b14e04b939f4eb5c779c9",
+   "task": "world.sky"
+  },
+  "assets/materials/sky_px.png": {
+   "format": "png",
+   "role": "cube:px",
+   "sha256": "c35282caee05e42f128c5a02dd10988b998a938bc62163dcebee7fd3e4e0cac9",
+   "task": "world.sky"
+  },
+  "assets/materials/sky_py.png": {
+   "format": "png",
+   "role": "cube:py",
+   "sha256": "5c3fa59803061ba939b28b91d5066262821eef7c2bfa919995ccfeeca2d86b37",
+   "task": "world.sky"
+  },
+  "assets/materials/sky_pz.png": {
+   "format": "png",
+   "role": "cube:pz",
+   "sha256": "0c49c10f8df6db76c087e3435b4c1e62773186855facad1ce0b9fa71741ada1d",
+   "task": "world.sky"
+  },
+  "assets/materials/stone.material.json": {
+   "format": "json",
+   "role": "material",
+   "sha256": "54d4d1bdd80f3a819b1b493cb9493603933861e4028547f177c0481ce99b0f94",
+   "task": "materials.stone"
+  },
+  "assets/materials/stone_ao.png": {
+   "format": "png",
+   "role": "ao",
+   "sha256": "740c2a388630e9bdaf4ef80e78da3f2fecd5d59cc1a6eb6b7823525aa624f85f",
+   "task": "materials.stone"
+  },
+  "assets/materials/stone_basecolor.png": {
+   "format": "png",
+   "role": "basecolor",
+   "sha256": "5d2cdfee8c6771d34ae4040dcdd5af87640441d03c0d4d1f13a097048ae83c95",
+   "task": "materials.stone"
+  },
+  "assets/materials/stone_height16.png": {
+   "format": "png",
+   "role": "height",
+   "sha256": "2b0e5193783d1473fbcdd74a72597fbf57602b97d7163371a050d69525d3e128",
+   "task": "materials.stone"
+  },
+  "assets/materials/stone_metallic.png": {
+   "format": "png",
+   "role": "metallic",
+   "sha256": "ef2a4c8949cdab1ef24e678bdb88cc276b1fd75e62066e47011c2ce53996efe6",
+   "task": "materials.stone"
+  },
+  "assets/materials/stone_normal.png": {
+   "format": "png",
+   "role": "normal (opengl)",
+   "sha256": "0a05494bdcd872412215ec767f2186c88fb3b9fa0c4bc2c1136490cb50b016d0",
+   "task": "materials.stone"
+  },
+  "assets/materials/stone_orm.png": {
+   "format": "png",
+   "role": "orm (R=AO G=roughness B=metallic, glTF)",
+   "sha256": "8337091ee26ed78392407535f021b3ed3583735df4571c4e0aea3c5dfc3438f3",
+   "task": "materials.stone"
+  },
+  "assets/materials/stone_roughness.png": {
+   "format": "png",
+   "role": "roughness",
+   "sha256": "e10cc1386c81a390f3dc3de94d11dd23ef1bf99b478d446a671c1d7a7984993b",
+   "task": "materials.stone"
+  },
+  "assets/models/ocean.ocean.json": {
+   "format": "json",
+   "role": "manifest",
+   "sha256": "390ac13310105ee392fa58a1175e9c43eadcfab0219fb406746d2f1c90f53a2c",
+   "task": "world.ocean"
+  },
+  "assets/models/ocean_foam_flipbook.png": {
+   "format": "png",
+   "role": "foam_flipbook",
+   "sha256": "8df22cc084719974aac016cc5d9ece6a740bfcfe71e29cacc84d721367ad60e9",
+   "task": "world.ocean"
+  },
+  "assets/models/ocean_normal.png": {
+   "format": "png",
+   "role": "normal_map",
+   "sha256": "a25a1bad2196ec7a30835ed83eaeb6c106f06544e0263f6733aab97d5508a214",
+   "task": "world.ocean"
+  },
+  "assets/models/ocean_normal_flipbook.png": {
+   "format": "png",
+   "role": "normal_flipbook",
+   "sha256": "ddd6a3dd1284a1b22de51ea4e69343e03fb2b8bae6048316d58e43edf4e06013",
+   "task": "world.ocean"
+  },
+  "assets/models/ocean_tile.glb": {
+   "format": "glb",
+   "role": "mesh",
+   "sha256": "ea26eb9dd4caeb4db9a2dda13183a9d5f9593e87c57cb5d53ad375bb072365e7",
+   "task": "world.ocean"
+  },
+  "assets/models/terrain.glb": {
+   "format": "glb",
+   "role": "mesh",
+   "sha256": "379f63c5853ebe39876497d5754bad11b1cac450835419a36896f119b6c0cc40",
+   "task": "world.terrain"
+  },
+  "assets/models/terrain_beach.png": {
+   "format": "png",
+   "role": "mask:beach",
+   "sha256": "5ecac06683a1ad5ed129534fddf05b024b87853cc510ba459659255557335244",
+   "task": "world.terrain"
+  },
+  "assets/models/terrain_biomes.png": {
+   "format": "png",
+   "role": "biome_map",
+   "sha256": "e08d52e43e37c89d9edb0facc698e95cfe4988fddee4a9352793c981956aa81a",
+   "task": "world.terrain"
+  },
+  "assets/models/terrain_cliff.png": {
+   "format": "png",
+   "role": "mask:cliff",
+   "sha256": "18e6a77263bf6c2830ae3b7adf7803d15cc36b02746f207d82b4f4e341ea2a56",
+   "task": "world.terrain"
+  },
+  "assets/models/terrain_coastline.json": {
+   "format": "json",
+   "role": "coastline",
+   "sha256": "6b89e2abf4c84d219d26daa63ff5ae42df2d8b511147985a2afff6d3b6bf7d72",
+   "task": "world.terrain"
+  },
+  "assets/models/terrain_forest.png": {
+   "format": "png",
+   "role": "mask:forest",
+   "sha256": "d1c61420a76c6543016738ba5d608d97816a49e18521c59a31f5ab12c183af05",
+   "task": "world.terrain"
+  },
+  "assets/models/terrain_height16.png": {
+   "format": "png",
+   "role": "heightmap",
+   "sha256": "eb3acdfd2027e7afc1d9cdeb7c0e79aacdfadc4f51cf6aa5dc050e762b5de325",
+   "task": "world.terrain"
+  },
+  "assets/models/terrain_moisture.png": {
+   "format": "png",
+   "role": "mask:moisture",
+   "sha256": "6f260f016d9abd97ae90221a820f4cb872c4e2896681b09fcc22c1a08ced97d9",
+   "task": "world.terrain"
+  },
+  "assets/models/terrain_normal.png": {
+   "format": "png",
+   "role": "normal_map",
+   "sha256": "75a1a2dedc270bd0636d9cf7d178f3ffb4b79c94a8e64c29fb0d9c96b5acee51",
+   "task": "world.terrain"
+  },
+  "assets/models/terrain_scatter.json": {
+   "format": "json",
+   "role": "scatter",
+   "sha256": "471c263c9160f9fa82e7e7a070de188c686359994266bc54a5c8e9748a9e4824",
+   "task": "world.terrain"
+  },
+  "assets/models/terrain_slope.png": {
+   "format": "png",
+   "role": "mask:slope",
+   "sha256": "c0954bc6ac68e98822972c1fc6a39b75686bedef6c53e375f752a290a8d15a77",
+   "task": "world.terrain"
+  },
+  "assets/models/terrain_splat.png": {
+   "format": "png",
+   "role": "splatmap",
+   "sha256": "d7a3ea82c70b69b6a1fefe072868b318a384070244f420af917e0c6ccca92274",
+   "task": "world.terrain"
+  },
+  "assets/models/terrain_water.png": {
+   "format": "png",
+   "role": "mask:water",
+   "sha256": "0d54382496fca744bd9e9b8238d143de234319e4801059352340230c0bd8721c",
+   "task": "world.terrain"
+  }
+ },
+ "owner": "integration",
+ "schema": "gitcraft-assets/1"
+}

@@ -1,0 +1,20 @@
+{"version": 1, "product": "game", "viewports": ["phone", "desktop"], "shots": [
+ {"id": "title", "name": "Title, fully loaded", "kind": "title", "moment": "title-reveal", "steps": [],
+  "wait_for": {"selector": "#title[data-ready]", "timeout_ms": 20000}},
+ {"id": "mid-play", "name": "Mid-dig in the upper crust", "kind": "play",
+  "steps": [{"selector": "#btn-start"}, {"eval": "window.__game.debug.scene('dig')"}, {"hold": {"key": "ArrowRight", "ms": 900}}],
+  "wait_for": {"js": "window.__game.state === 'playing' && window.__game.depth >= 20 && window.__game.blocksDug > 0", "timeout_ms": 15000}},
+ {"id": "camp", "name": "Surface camp: requisitions", "kind": "screen",
+  "steps": [{"selector": "#btn-start"}, {"eval": "window.__game.debug.scene('camp')"}],
+  "wait_for": {"selector": "#camp[data-open]", "timeout_ms": 15000}},
+ {"id": "anomaly", "name": "The return line", "kind": "moment", "moment": "anomaly-reveal",
+  "steps": [{"selector": "#btn-start"}, {"eval": "window.__game.debug.scene('anomaly')"}],
+  "sequence": {"after_ms": 2600},
+  "wait_for": {"js": "window.__game.anomalyRevealed === true", "timeout_ms": 20000}},
+ {"id": "fail", "name": "Incident: crushed by a boulder", "kind": "fail",
+  "steps": [{"selector": "#btn-start"}, {"eval": "window.__game.debug.scene('boulder')"}],
+  "wait_for": {"js": "window.__game.state === 'incident'", "timeout_ms": 15000}},
+ {"id": "results", "name": "Phase One report", "kind": "results",
+  "steps": [{"selector": "#btn-start"}, {"eval": "window.__game.debug.scene('report')"}],
+  "wait_for": {"selector": "#report[data-open]", "timeout_ms": 15000}}
+]}

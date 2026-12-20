@@ -1,0 +1,400 @@
+// The simulation: the digger, the rock, and the machines that run without them.
+// No rendering and no DOM. update(dt, input) advances the world and returns the events that
+// happened, which the renderer, audio and UI turn into feedback.
+
+import { WORLD, FEEL, TOOLS, HAZARD, ECONOMY } from './config.js';
+import { M, MATERIALS, isSolid, isOre } from './materials.js';
+import { packCount, packCap, lampRadius } from './state.js';
+import { CURIO_ROWS } from './worldgen.js';
+
+const { width: W, rows: H } = WORLD;
+const SURFACE = -1;
+
+export function createSim(state) {
+  const rt = {
+    mode: 'title',            // title | playing | hoisting | camp | descending | incident | reveal
+    px: state.player.x, py: state.player.y,
+    cx: state.player.x, cy: state.player.y,
+    facing: 1, aim: { x: 0, y: 1 },
+    move: null,               // { tx, ty, speed } while stepping between cells
+    falling: false, vy: 0,
+    swingT: 0, swingPhase: 0, striking: false,
+    dmgIndex: -1, dmg: 0, dmgIdle: 0,
+    hitStop: 0,
+    boulders: [],             // { x, y, t, falling, vy }
+    charges: [],              // { x, y, t }
+    lift: [],                 // { item, t }
+    returnPos: null,
+    incident: null,           // { cause, lost, t }
+    revealT: 0,
+    anomalyRevealed: false,
+    throttle: 0,
+    time: 0,
+    events: [],
+  };
+
+  const idx = (x, y) => y * W + x;
+  const emit = (type, data) => rt.events.push({ type, ...data });
+
+  function cell(x, y) {
+    if (x < 0 || x >= W) return M.ALLOY;        // the lease boundary: nothing digs it
+    if (y < 0) return M.AIR;
+    if (y >= H) return M.ALLOY;
+    return state.cells[idx(x, y)];
+  }
+  const solidAt = (x, y) => (x < 0 || x >= W ? true : y < 0 ? false : isSolid(cell(x, y)) || cell(x, y) === M.WATER);
+
+  function reveal() {
+    const r = lampRadius(state);
+    let changed = false;
+    const y0 = Math.max(0, Math.floor(rt.cy - r)), y1 = Math.min(H - 1, Math.ceil(rt.cy + r));
+    for (let y = y0; y <= y1; y++) {
+      for (let x = 0; x < W; x++) {
+        if ((x - rt.cx) ** 2 + (y - rt.cy) ** 2 <= r * r && !state.seen[idx(x, y)]) { state.seen[idx(x, y)] = 1; changed = true; }
+      }
+    }
+    if (changed) emit('reveal');
+  }
+
+  function depthPay(row) {
+    let pay = 0;
+    for (const [from, per] of ECONOMY.depthPay) if (row >= from) pay = per;
+    return pay;
+  }
+
+  function arrive() {
+    state.player.x = rt.cx; state.player.y = rt.cy;
+    if (rt.cy + 1 > state.maxDepth) {
+      for (let row = state.maxDepth + 1; row <= rt.cy + 1; row++) state.funding += depthPay(row - 1);
+      const gained = rt.cy + 1 - state.maxDepth;
+      state.maxDepth = rt.cy + 1;
+      emit('depth', { depth: state.maxDepth, gained });
+    }
+    reveal();
+  }
+
+  function collect(item, x, y) {
+    state.stats.ore++;
+    if (state.built.lift) rt.lift.push({ item, t: ECONOMY.lift_delay_s });
+    else state.pack[item]++;
+    emit('collect', { item, x, y, viaLift: state.built.lift });
+    if (!state.built.lift && packCount(state) >= packCap(state)) emit('packFull');
+  }
+
+  function checkBoulderAbove(x, y) {
+    if (cell(x, y - 1) === M.BOULDER && !rt.boulders.some((b) => b.x === x && Math.round(b.y) === y - 1)) {
+      rt.boulders.push({ x, y: y - 1, t: HAZARD.boulder_warn_s, falling: false, vy: 0 });
+      emit('boulderWarn', { x, y: y - 1 });
+    }
+  }
+
+  function breakCell(x, y, cause) {
+    const mat = cell(x, y);
+    state.cells[idx(x, y)] = M.AIR;
+    state.stats.blocks++;
+    if (rt.dmgIndex === idx(x, y)) { rt.dmgIndex = -1; rt.dmg = 0; }
+    emit('break', { x, y, mat, cause });
+    const def = MATERIALS[mat];
+    if (def.yields === 'curio') {
+      const n = CURIO_ROWS.indexOf(y);
+      if (n >= 0 && !state.curios.includes(n)) { state.curios.push(n); emit('curio', { n, x, y }); }
+    } else if (def.yields) collect(def.yields, x, y);
+    checkBoulderAbove(x, y);
+  }
+
+  const packFull = () => !state.built.lift && packCount(state) >= packCap(state);
+
+  function strike(tx, ty, tool) {
+    const mat = cell(tx, ty);
+    const def = MATERIALS[mat];
+    if (mat === M.WATER) {
+      if (!state.flags.hitWater) state.flags.hitWater = true;
+      emit('water', { x: tx, y: ty });
+      return;
+    }
+    if (def.tier > tool.tier) {
+      if (mat === M.ALLOY && tx >= 0 && tx < W && ty >= WORLD.anomalyRow) {
+        if (!state.flags.anomaly) { state.flags.anomaly = true; rt.mode = 'reveal'; rt.revealT = 0; emit('anomaly', { x: tx, y: ty }); return; }
+      } else if (def.tier === 1) state.flags.hitRock = true;
+      else if (mat === M.GRANITE) state.flags.hitGranite = true;
+      emit('clank', { x: tx, y: ty, mat, need: def.tier });
+      return;
+    }
+    if (isOre(mat) && packFull()) { emit('packRefuse', { x: tx, y: ty }); return; }
+    const i = idx(tx, ty);
+    if (rt.dmgIndex !== i) { rt.dmgIndex = i; rt.dmg = 0; }
+    rt.dmg += tool.damage * (def.family === 'soft' ? tool.softBonus : 1);
+    rt.dmgIdle = 0;
+    emit('hit', { x: tx, y: ty, mat, progress: Math.min(1, rt.dmg / def.hp), tool: tool.id });
+    if (rt.dmg >= def.hp) { breakCell(tx, ty, 'dig'); rt.hitStop = FEEL.break_hit_stop_ms / 1000; }
+  }
+
+  function startIncident(cause) {
+    const lost = packCount(state);
+    state.pack.coal = state.pack.iron = state.pack.copper = 0;
+    state.stats.incidents++;
+    rt.incident = { cause, lost, t: HAZARD.incident_s };
+    rt.returnPos = null;
+    rt.mode = 'incident';
+    rt.move = null; rt.falling = false; rt.vy = 0; rt.striking = false;
+    emit('incident', { cause, lost });
+  }
+
+  function unload() {
+    const cargo = { ...state.pack };
+    const total = packCount(state);
+    for (const k of Object.keys(cargo)) { state.stores[k] += cargo[k]; state.pack[k] = 0; }
+    if (total > 0) emit('unload', { cargo, total });
+  }
+
+  function toSurface() {
+    rt.px = rt.cx = WORLD.shaftX; rt.py = rt.cy = SURFACE;
+    state.player.x = rt.cx; state.player.y = rt.cy;
+    rt.move = null; rt.falling = false; rt.vy = 0;
+    unload();
+    rt.mode = 'camp';
+    emit('camp');
+  }
+
+  // Where the hoist can set the digger down again: the old spot if it is still open, else the nearest opening.
+  function findReturn(pos) {
+    if (!pos) return null;
+    if (cell(pos.x, pos.y) === M.AIR) return pos;
+    for (let y = pos.y - 1; y >= 0; y--) if (cell(pos.x, y) === M.AIR && solidAt(pos.x, y + 1)) return { x: pos.x, y };
+    for (let r = 1; r < W; r++) {
+      for (const x of [pos.x - r, pos.x + r]) {
+        if (x < 0 || x >= W) continue;
+        for (let y = pos.y; y >= 0; y--) if (cell(x, y) === M.AIR && solidAt(x, y + 1)) return { x, y };
+      }
+    }
+    return null;
+  }
+
+  function updatePlayer(dt, input) {
+    rt.striking = false;
+    if (input.hoist) {
+      if (rt.cy === SURFACE && !rt.move && !rt.falling) { toSurface(); return; }
+      if (rt.cy > SURFACE) {
+        rt.returnPos = { x: rt.cx, y: rt.cy };
+        rt.move = null; rt.falling = false; rt.vy = 0;
+        rt.mode = 'hoisting';
+        state.stats.hoists++;
+        emit('hoist', { from: rt.cy });
+        return;
+      }
+    }
+    if (input.charge && state.charges > 0 && rt.cy > SURFACE) {
+      state.charges--;
+      rt.charges.push({ x: rt.cx, y: rt.cy, t: HAZARD.charge_fuse_s });
+      emit('chargePlaced', { x: rt.cx, y: rt.cy });
+    }
+
+    if (rt.move) {
+      const m = rt.move;
+      const dx = m.tx - rt.px, dy = m.ty - rt.py;
+      const dist = Math.hypot(dx, dy), step = m.speed * dt;
+      if (dist <= step) {
+        rt.px = m.tx; rt.py = m.ty; rt.cx = m.tx; rt.cy = m.ty; rt.move = null;
+        arrive();
+      } else { rt.px += (dx / dist) * step; rt.py += (dy / dist) * step; }
+      return;
+    }
+
+    if (rt.falling) {
+      rt.vy = Math.min(FEEL.fall_speed_max_m_s, rt.vy + FEEL.fall_gravity_m_s2 * dt);
+      rt.py += rt.vy * dt;
+      while (rt.py >= rt.cy + 1) {
+        rt.cy += 1;
+        arrive();
+        if (solidAt(rt.cx, rt.cy + 1)) {
+          rt.py = rt.cy; rt.falling = false;
+          emit('land', { x: rt.cx, y: rt.cy, speed: rt.vy });
+          rt.vy = 0;
+          break;
+        }
+      }
+      return;
+    }
+
+    const wantsUp = input.dy < 0;
+    if (!solidAt(rt.cx, rt.cy + 1) && !wantsUp && rt.cy >= SURFACE) { rt.falling = true; rt.vy = 1.5; return; }
+
+    const dx = input.dx, dy = input.dy;
+    if (!dx && !dy) { rt.swingT = Math.min(rt.swingT, 0.06); return; }
+    if (dx) rt.facing = dx;
+    rt.aim = { x: dx, y: dy };
+    const tx = rt.cx + dx, ty = rt.cy + dy;
+    if (ty < SURFACE) return;
+    if (ty === SURFACE && (tx < 0 || tx >= W)) return;
+    const target = cell(tx, ty);
+    if (target === M.AIR && tx >= 0 && tx < W) {
+      rt.move = { tx, ty, speed: dy < 0 ? FEEL.climb_speed_m_s : FEEL.walk_speed_m_s };
+      rt.swingT = 0.06;
+      return;
+    }
+    if (tx < 0 || tx >= W) {
+      if (rt.throttle <= 0) { rt.throttle = 0.5; emit('boundary', { x: tx, y: ty }); }
+      return;
+    }
+    const tool = TOOLS[state.tool];
+    rt.striking = true;
+    rt.swingT -= dt;
+    rt.swingPhase = Math.max(0, Math.min(1, 1 - rt.swingT / tool.swing));
+    if (rt.swingT <= 0) { rt.swingT += tool.swing; if (rt.swingT < 0) rt.swingT = tool.swing; strike(tx, ty, tool); }
+  }
+
+  function updateBoulders(dt) {
+    for (let i = rt.boulders.length - 1; i >= 0; i--) {
+      const b = rt.boulders[i];
+      if (!b.falling) {
+        b.t -= dt;
+        if (b.t > 0) continue;
+        if (cell(b.x, b.y) !== M.BOULDER) { rt.boulders.splice(i, 1); continue; }      // dug out during the warning
+        if (solidAt(b.x, b.y + 1)) { rt.boulders.splice(i, 1); continue; }             // something filled the gap
+        state.cells[idx(b.x, b.y)] = M.AIR;
+        b.falling = true; b.vy = 2;
+        emit('boulderDrop', { x: b.x, y: b.y });
+        checkBoulderAbove(b.x, b.y);
+      }
+      b.vy = Math.min(HAZARD.boulder_fall_m_s, b.vy + FEEL.fall_gravity_m_s2 * dt);
+      b.y += b.vy * dt;
+      const by = Math.floor(b.y + 0.5);
+      if (rt.mode === 'playing' && b.x === Math.round(rt.px) && Math.abs(b.y - rt.py) < 0.7) { startIncident('boulder'); }
+      if (solidAt(b.x, by + 1) && b.y >= by) {
+        state.cells[idx(b.x, by)] = M.BOULDER;
+        rt.boulders.splice(i, 1);
+        emit('boulderLand', { x: b.x, y: by });
+      }
+    }
+  }
+
+  function updateCharges(dt) {
+    for (let i = rt.charges.length - 1; i >= 0; i--) {
+      const c = rt.charges[i];
+      c.t -= dt;
+      if (c.t > 0) continue;
+      rt.charges.splice(i, 1);
+      const R = HAZARD.charge_radius;
+      emit('explode', { x: c.x, y: c.y });
+      for (let y = c.y - R; y <= c.y + R; y++) {
+        for (let x = c.x - R; x <= c.x + R; x++) {
+          if (x < 0 || x >= W || y < 0 || y >= H) continue;
+          const mat = cell(x, y);
+          if (!isSolid(mat) || MATERIALS[mat].tier > 1) continue;
+          if (isOre(mat) && packFull()) continue;
+          breakCell(x, y, 'blast');
+        }
+      }
+      if (rt.mode === 'playing' && Math.abs(Math.round(rt.px) - c.x) <= R && Math.abs(Math.round(rt.py) - c.y) <= R) startIncident('charge');
+    }
+  }
+
+  // Machines: these run in every mode but the title, so the furnace keeps working while you dig.
+  function updateMachines(dt) {
+    for (let i = rt.lift.length - 1; i >= 0; i--) {
+      rt.lift[i].t -= dt;
+      if (rt.lift[i].t <= 0) { state.stores[rt.lift[i].item]++; emit('delivered', { item: rt.lift[i].item }); rt.lift.splice(i, 1); }
+    }
+    if (state.built.furnace) {
+      const f = state.furnace;
+      if (!f.job) {
+        const ore = state.stores.iron >= state.stores.copper ? (state.stores.iron > 0 ? 'iron' : null) : 'copper';
+        if (ore) {
+          if (f.fuel <= 0 && state.stores.coal > 0) { state.stores.coal--; f.fuel += ECONOMY.ingots_per_coal; }
+          if (f.fuel > 0) { f.fuel--; state.stores[ore]--; f.job = ore; f.t = 0; }
+        }
+      } else {
+        f.t += dt;
+        if (f.t >= ECONOMY.smelt_s) {
+          const out = f.job === 'iron' ? 'steel' : 'copperBar';
+          state.stores[out]++; f.job = null; f.t = 0;
+          emit('smelted', { item: out });
+        }
+      }
+    }
+    if (state.built.pump && !state.flags.drained) {
+      state.pumpT += dt;
+      if (state.pumpT >= ECONOMY.pump_row_s) {
+        state.pumpT = 0;
+        let drained = false;
+        for (let y = WORLD.aquifer[0]; y <= WORLD.aquifer[1] && !drained; y++) {
+          for (let x = 0; x < W; x++) if (cell(x, y) === M.WATER) { state.cells[idx(x, y)] = M.AIR; drained = true; }
+          if (drained) emit('drain', { y });
+        }
+        if (!drained) { state.flags.drained = true; emit('drained'); }
+      }
+    }
+  }
+
+  function update(dt, input) {
+    rt.events = [];
+    if (rt.mode === 'title') return rt.events;
+    rt.time += dt;
+    state.clock += dt;
+    rt.throttle = Math.max(0, rt.throttle - dt);
+    updateMachines(dt);
+
+    if (rt.hitStop > 0) { rt.hitStop -= dt; return rt.events; }
+
+    if (rt.dmgIndex >= 0) {
+      rt.dmgIdle += dt;
+      if (rt.dmgIdle > HAZARD.damage_regen_s) { rt.dmgIndex = -1; rt.dmg = 0; emit('heal'); }
+    }
+
+    switch (rt.mode) {
+      case 'playing':
+        updatePlayer(dt, input);
+        break;
+      case 'hoisting':
+        rt.py -= FEEL.hoist_speed_m_s * dt;
+        rt.px += (WORLD.shaftX - rt.px) * Math.min(1, dt * 6);
+        if (rt.py <= SURFACE) { state.flags.firstHoist = true; toSurface(); }
+        break;
+      case 'descending': {
+        const to = rt.returnPos;
+        rt.py += FEEL.hoist_speed_m_s * dt;
+        rt.px += (to.x - rt.px) * Math.min(1, dt * 6);
+        if (rt.py >= to.y) {
+          rt.px = rt.cx = to.x; rt.py = rt.cy = to.y;
+          rt.mode = 'playing';
+          arrive();
+          emit('arrived');
+        }
+        break;
+      }
+      case 'incident':
+        rt.incident.t -= dt;
+        if (rt.incident.t <= 0) { rt.incident = null; toSurface(); }
+        break;
+      case 'reveal':
+        rt.revealT += dt;
+        if (rt.revealT > 4.2 && !rt.anomalyRevealed) { rt.anomalyRevealed = true; emit('revealed'); }
+        break;
+      default: break;
+    }
+    if (rt.mode !== 'camp' && rt.mode !== 'title') { updateBoulders(dt); updateCharges(dt); }
+    return rt.events;
+  }
+
+  return {
+    rt, state, update, cell, solidAt,
+    begin() {
+      rt.px = rt.cx = state.player.x; rt.py = rt.cy = state.player.y;
+      rt.mode = 'playing';
+      for (let x = 0; x < W; x++) state.seen[idx(x, 0)] = 1;
+      reveal();
+    },
+    openCamp() { if (rt.mode === 'playing' && rt.cy === SURFACE) toSurface(); },
+    descend() {
+      if (rt.mode !== 'camp') return;
+      const to = findReturn(rt.returnPos);
+      rt.returnPos = to;
+      if (!to) { rt.mode = 'playing'; emit('arrived'); return; }
+      rt.mode = 'descending';
+      emit('descend', { to: to.y });
+    },
+    closeReport() { if (rt.mode === 'reveal') { state.flags.reportSeen = true; rt.mode = 'playing'; } },
+    damageOf(x, y) { return rt.dmgIndex === idx(x, y) ? rt.dmg / MATERIALS[state.cells[idx(x, y)]].hp : 0; },
+    flushLift() { for (const l of rt.lift) state.stores[l.item]++; rt.lift = []; },
+  };
+}

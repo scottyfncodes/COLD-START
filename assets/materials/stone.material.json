@@ -1,0 +1,32 @@
+{
+ "name": "stone",
+ "pbrMetallicRoughness": {
+  "baseColorTexture": "stone_basecolor.png",
+  "metallicRoughnessTexture": "stone_orm.png",
+  "metallicFactor": 1.0,
+  "roughnessFactor": 1.0
+ },
+ "normalTexture": "stone_normal.png",
+ "occlusionTexture": "stone_orm.png",
+ "emissiveTexture": null,
+ "tiling_m": 2.0,
+ "three": {
+  "type": "MeshStandardMaterial",
+  "map": "stone_basecolor.png (SRGBColorSpace, RepeatWrapping)",
+  "normalMap": "stone_normal.png",
+  "roughnessMap": "stone_orm.png",
+  "metalnessMap": "stone_orm.png",
+  "aoMap": "stone_orm.png",
+  "displacementMap": "stone_height16.png (optional)",
+  "emissiveMap": null
+ },
+ "averages": {
+  "basecolor_srgb": [
+   0.482,
+   0.459,
+   0.429
+  ],
+  "roughness": 0.844,
+  "metallic": 0.0
+ }
+}
