@@ -255,7 +255,7 @@ export function createUi({ sim, view, settings, actions }) {
             v.classList.remove('tick'); void v.offsetWidth; v.classList.add('tick');
             break;
           }
-          case 'unload': hint(`Unloaded ${e.total} to stores.`, 2.2); break;
+          case 'unload': hint(`Unloaded ${e.total} to stores. Royalty §${e.royalty}.`, 2.2); break;
           case 'incident':
             setText(dom['incident-cause'], INCIDENTS[e.cause] || 'Incident');
             setText(dom['incident-lost'], e.lost ? `${e.lost} ore` : 'Nothing');

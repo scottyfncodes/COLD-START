@@ -242,6 +242,7 @@ export function createSurface(scene, assets, fx) {
     { text: 'OBJECTIVE: RESTART PLANET', size: 50 },
     { text: 'CORE ACCESS: 6,371 KM ↓', size: 50 },
     { text: 'EST. COMPLETION: BEFORE EVERYONE FREEZES', size: 34, color: '#86d9ea', gap: 6 },
+    { text: 'PLEASE FEED THE CORE', size: 50 },
   ], { stripes: true, pad: 26 });
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 2.2), new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.75 }));
   panel.position.y = 2.25; board.add(panel);

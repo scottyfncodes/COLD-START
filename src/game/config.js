@@ -52,6 +52,8 @@ export const HAZARD = {
 export const ECONOMY = {
   // funding per new metre of depth, by zone: [fromRow, perMetre]
   depthPay: [[0, 10], [45, 20], [84, 30]],
+  // the Bureau pays a royalty on every piece of ore that reaches the stores: funding never runs dry
+  royalty: { coal: 4, iron: 6, copper: 10 },
   smelt_s: 5,              // seconds per ingot
   ingots_per_coal: 3,
   pump_row_s: 1.1,         // seconds to drain one row of the aquifer

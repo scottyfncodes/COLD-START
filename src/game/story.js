@@ -45,7 +45,7 @@ export function objective(state) {
   }
   if (s.flags.hitRock) return { title: 'Requisition a pickaxe', detail: `The shovel is not rated for rock. Hoist to the surface. ${costLine(s, 'pickaxe')}` };
   if (s.maxDepth < 2) return { title: 'Dig', detail: 'Down. The core is 6,371 km that way.' };
-  return { title: 'Keep digging', detail: 'Funding is paid per metre. Collect anything that is not dirt.' };
+  return { title: 'Keep digging', detail: 'Funding is paid per metre, and per piece of ore brought up.' };
 }
 
 // Story beats: each fires once, when its condition first holds.

@@ -92,11 +92,18 @@ export function signTexture(width, height, lines, { bg = '#1b252e', fg = '#eef3f
     let y = (stripes ? 30 : 8) + pad;
     g.textBaseline = 'top';
     for (const line of lines) {
-      g.font = `${line.mono ? '600' : '700'} ${line.size}px ${line.mono ? MONO : DISPLAY}`;
+      // a line never runs off its plate: it is set smaller until it fits
+      let size = line.size;
+      const fit = w - 2 * (pad + 8);
+      for (;;) {
+        g.font = `${line.mono ? '600' : '700'} ${size}px ${line.mono ? MONO : DISPLAY}`;
+        if ('letterSpacing' in g) g.letterSpacing = line.mono ? '0px' : `${Math.round(size * 0.04)}px`;
+        if (g.measureText(line.text).width <= fit || size <= 10) break;
+        size -= 2;
+      }
       g.fillStyle = line.color || fg;
       g.textAlign = align;
       const x = align === 'center' ? w / 2 : pad + 8;
-      if (!line.mono && 'letterSpacing' in g) g.letterSpacing = `${Math.round(line.size * 0.04)}px`;
       g.fillText(line.text, x, y);
       y += line.size * 1.08 + (line.gap || 0);
     }

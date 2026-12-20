@@ -205,3 +205,32 @@ test('striking the alloy at the bottom starts the reveal once', () => {
   sim.closeReport();
   assert.equal(sim.rt.mode, 'playing');
 });
+
+test('hanging in an open shaft, the digger can still work the wall beside them', () => {
+  const s = blank(); const x = WORLD.shaftX;
+  for (let y = 0; y < 6; y++) s.cells[y * W + x] = M.AIR;
+  s.player = { x, y: 2 };
+  const sim = createSim(s); sim.begin();
+  run(sim, RIGHT, 1.2, (ev) => types(ev).includes('break'));
+  assert.equal(s.cells[2 * W + x + 1], M.AIR, 'dug sideways from the rope');
+  run(sim, RIGHT, 0.25);
+  assert.deepEqual([sim.rt.cx, sim.rt.cy], [x + 1, 2], 'stepped onto the ledge it made');
+  run(sim, { ...NONE, dx: -1 }, 0.1); run(sim, NONE, 1);
+  assert.equal(sim.rt.cx, x); assert.equal(sim.rt.cy, 5, 'stepping back over the open shaft and letting go is a fall');
+});
+
+test('ore that reaches the stores pays a royalty, so funding cannot run dry', () => {
+  const s = blank(); s.cells[0 * W + WORLD.shaftX] = M.COAL;
+  const sim = createSim(s); sim.begin();
+  run(sim, DOWN, 3, (ev) => types(ev).includes('collect'));
+  const before = s.funding;
+  const ev = run(sim, { ...NONE, hoist: true }, 3, (e) => types(e).includes('unload'));
+  assert.equal(ev.find((e) => e.type === 'unload').royalty, ECONOMY.royalty.coal);
+  assert.equal(s.funding, before + ECONOMY.royalty.coal);
+});
+
+test('events raised between updates are delivered with the next one', () => {
+  const s = blank(); const sim = createSim(s); sim.begin();
+  sim.openCamp();
+  assert.ok(types(sim.update(1 / 60, NONE)).includes('camp'));
+});

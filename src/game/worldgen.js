@@ -98,14 +98,14 @@ export function generate(seed) {
   for (let i = 0; i < 5; i++) cave(cells, rnd, 88, 116);
 
   for (let i = 0; i < 4; i++) vein(cells, rnd, M.COAL, 4, 11, 4);       // shovel-deep: the first thing in the pack
-  for (let i = 0; i < 9; i++) vein(cells, rnd, M.COAL, 14, 76, 4);
+  for (let i = 0; i < 8; i++) vein(cells, rnd, M.COAL, 14, 76, 4);
   for (let i = 0; i < 4; i++) vein(cells, rnd, M.COAL, 86, 116, 4);
-  for (let i = 0; i < 9; i++) vein(cells, rnd, M.IRON, 14, 43, 5);      // above the shelf: enough steel for the drill
-  for (let i = 0; i < 8; i++) vein(cells, rnd, M.IRON, 49, 76, 5);
+  for (let i = 0; i < 6; i++) vein(cells, rnd, M.IRON, 14, 43, 5);      // above the shelf: enough steel for the drill
+  for (let i = 0; i < 6; i++) vein(cells, rnd, M.IRON, 49, 76, 5);
   for (let i = 0; i < 4; i++) vein(cells, rnd, M.IRON, 86, 116, 5);
   for (let i = 0; i < 4; i++) vein(cells, rnd, M.COPPER, 30, 43, 4);
-  for (let i = 0; i < 9; i++) vein(cells, rnd, M.COPPER, 49, 76, 5);    // above the aquifer: enough copper for the pump
-  for (let i = 0; i < 8; i++) vein(cells, rnd, M.COPPER, 86, 116, 5);
+  for (let i = 0; i < 7; i++) vein(cells, rnd, M.COPPER, 49, 76, 5);    // above the aquifer: enough copper for the pump
+  for (let i = 0; i < 6; i++) vein(cells, rnd, M.COPPER, 86, 116, 5);
 
   for (let i = 0; i < 6; i++) boulder(cells, rnd, 20, 43);
   for (let i = 0; i < 9; i++) boulder(cells, rnd, 50, 76);

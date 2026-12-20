@@ -144,8 +144,10 @@ export function createSim(state) {
   function unload() {
     const cargo = { ...state.pack };
     const total = packCount(state);
-    for (const k of Object.keys(cargo)) { state.stores[k] += cargo[k]; state.pack[k] = 0; }
-    if (total > 0) emit('unload', { cargo, total });
+    let royalty = 0;
+    for (const k of Object.keys(cargo)) { state.stores[k] += cargo[k]; state.pack[k] = 0; royalty += cargo[k] * ECONOMY.royalty[k]; }
+    state.funding += royalty;
+    if (total > 0) emit('unload', { cargo, total, royalty });
   }
 
   function toSurface() {
@@ -217,8 +219,14 @@ export function createSim(state) {
       return;
     }
 
-    const wantsUp = input.dy < 0;
-    if (!solidAt(rt.cx, rt.cy + 1) && !wantsUp && rt.cy >= SURFACE) { rt.falling = true; rt.vy = 1.5; return; }
+    // Nothing underfoot: the digger drops, unless they are climbing, or hanging on to work the wall
+    // beside them (dig it, or step across onto a ledge).
+    if (!solidAt(rt.cx, rt.cy + 1) && rt.cy >= SURFACE && !(input.dy < 0)) {
+      const sx = rt.cx + input.dx;
+      const side = input.dx !== 0 && input.dy === 0 && sx >= 0 && sx < W && rt.cy > SURFACE;
+      const holds = side && (cell(sx, rt.cy) !== M.AIR || solidAt(sx, rt.cy + 1));
+      if (!holds) { rt.falling = true; rt.vy = 1.5; return; }
+    }
 
     const dx = input.dx, dy = input.dy;
     if (!dx && !dy) { rt.swingT = Math.min(rt.swingT, 0.06); return; }
@@ -294,7 +302,7 @@ export function createSim(state) {
   function updateMachines(dt) {
     for (let i = rt.lift.length - 1; i >= 0; i--) {
       rt.lift[i].t -= dt;
-      if (rt.lift[i].t <= 0) { state.stores[rt.lift[i].item]++; emit('delivered', { item: rt.lift[i].item }); rt.lift.splice(i, 1); }
+      if (rt.lift[i].t <= 0) { state.stores[rt.lift[i].item]++; state.funding += ECONOMY.royalty[rt.lift[i].item]; emit('delivered', { item: rt.lift[i].item }); rt.lift.splice(i, 1); }
     }
     if (state.built.furnace) {
       const f = state.furnace;
@@ -327,15 +335,22 @@ export function createSim(state) {
     }
   }
 
+  // Events raised between updates (a button that calls descend(), say) are delivered with the next one.
   function update(dt, input) {
+    step(dt, input);
+    const out = rt.events;
     rt.events = [];
-    if (rt.mode === 'title') return rt.events;
+    return out;
+  }
+
+  function step(dt, input) {
+    if (rt.mode === 'title') return;
     rt.time += dt;
     state.clock += dt;
     rt.throttle = Math.max(0, rt.throttle - dt);
     updateMachines(dt);
 
-    if (rt.hitStop > 0) { rt.hitStop -= dt; return rt.events; }
+    if (rt.hitStop > 0) { rt.hitStop -= dt; return; }
 
     if (rt.dmgIndex >= 0) {
       rt.dmgIdle += dt;
@@ -374,7 +389,6 @@ export function createSim(state) {
       default: break;
     }
     if (rt.mode !== 'camp' && rt.mode !== 'title') { updateBoulders(dt); updateCharges(dt); }
-    return rt.events;
   }
 
   return {
@@ -398,6 +412,6 @@ export function createSim(state) {
     },
     closeReport() { if (rt.mode === 'reveal') { state.flags.reportSeen = true; rt.mode = 'playing'; } },
     damageOf(x, y) { return rt.dmgIndex === idx(x, y) ? rt.dmg / MATERIALS[state.cells[idx(x, y)]].hp : 0; },
-    flushLift() { for (const l of rt.lift) state.stores[l.item]++; rt.lift = []; },
+    flushLift() { for (const l of rt.lift) { state.stores[l.item]++; state.funding += ECONOMY.royalty[l.item]; } rt.lift = []; },
   };
 }
