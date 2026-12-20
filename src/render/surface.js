@@ -313,7 +313,7 @@ export function createSurface(scene, assets, fx) {
     group.add(points);
     return { points, pos, count };
   };
-  const snowLayers = [snowLayer(900, 0.24, 6, -24), snowLayer(90, 0.42, 26, 9)];
+  const snowLayers = [snowLayer(900, 0.24, 6, -24), snowLayer(260, 0.34, 27, 12)];
 
   // The low sun the snow crosses: a pale disc and its haze, just above the sea.
   const sunTex = dot;
@@ -381,7 +381,7 @@ export function createSurface(scene, assets, fx) {
       const density = 0.42 + freeze * 0.58;
       const fall = 1.6 + freeze * 2.6, wind = 1.0 + freeze * 5.5;
       snowLayers.forEach(({ points, pos, count }, layer) => {
-        points.material.opacity = (0.45 + density * 0.5) * (layer ? 0.7 : 1);
+        points.material.opacity = Math.min(1, 0.45 + density * 0.5 + (layer ? 0.25 : 0));
         points.geometry.setDrawRange(0, Math.floor(count * density));
         const gust = layer ? 2.2 : 1;                       // near flakes cross the frame faster
         for (let i = 0; i < count; i++) {
