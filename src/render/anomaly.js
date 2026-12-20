@@ -32,7 +32,7 @@ export function createAnomaly(scene) {
     { text: '4.5 BN YEARS', size: 44, mono: true },
     { text: 'STATUS: OVERDUE', size: 46, color: '#ff6b1f', mono: true },
   ], { bg: '#2a2418', fg: '#f1dfb4', border: '#f1dfb4', pad: 22 });
-  const plate = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.25), new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.5, metalness: 0.3, emissive: '#ffffff', emissiveMap: plateTex, emissiveIntensity: 0.0 }));
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.25), new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.8, metalness: 0, emissive: '#ffffff', emissiveMap: plateTex, emissiveIntensity: 0.0 }));
   plate.position.set(0, top - 2.6, 0.54);
   group.add(plate);
 
@@ -44,7 +44,7 @@ export function createAnomaly(scene) {
   group.add(wheel);
 
   const glow = new THREE.PointLight('#ffb060', 0, 60, 1.2);
-  glow.position.set(0, top - 6, 9);
+  glow.position.set(0, top - 13, 11);
   group.add(glow);
   const sweep = new THREE.PointLight('#ffd9a0', 0, 34, 1.3);
   sweep.position.set(-40, top - 8, 7);
@@ -61,8 +61,10 @@ export function createAnomaly(scene) {
       const hum = known ? 0.16 + Math.sin(time * 1.3) * 0.05 : 0.05;
       const k = reveal >= 0 ? Math.min(1, reveal / 2.5) : known ? 0.45 : 0;
       mat.emissiveIntensity = hum * 0.5 + k * 0.1;
-      glow.intensity = k * 420;
-      plate.material.emissiveIntensity = k * 0.5;
+      // the close-up on the nameplate dims the wash so the last line can be read
+      const close = reveal >= 0 ? Math.min(1, Math.max(0, (reveal - 4.6) / 1.6)) : 1;
+      glow.intensity = k * (300 - close * 150);
+      plate.material.emissiveIntensity = k * 0.6;
       // one slow sweep of light along the plating: the survey pulse
       if (reveal >= 0) { sweep.intensity = 500 * Math.sin(Math.min(1, reveal / 4.2) * Math.PI); sweep.position.x = -42 + (reveal / 4.2) * 84; }
       else sweep.intensity = 0;
