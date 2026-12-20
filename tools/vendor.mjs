@@ -1,6 +1,6 @@
 // Copies the pinned runtime dependencies out of node_modules into vendor/ and assets/fonts/,
 // so the deployed site is plain static files with no build step and no third-party requests.
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const copies = [
   ['node_modules/three/build/three.module.min.js', 'vendor/three.module.min.js'],
@@ -18,3 +18,7 @@ const copies = [
 mkdirSync('vendor', { recursive: true });
 mkdirSync('assets/fonts', { recursive: true });
 for (const [from, to] of copies) { copyFileSync(from, to); console.log(to); }
+
+// GLTFLoader expects the examples folder layout: point it at the vendored copy instead.
+const gltf = readFileSync('vendor/GLTFLoader.js', 'utf8').replace("'../utils/BufferGeometryUtils.js'", "'./BufferGeometryUtils.js'");
+writeFileSync('vendor/GLTFLoader.js', gltf);

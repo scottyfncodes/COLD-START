@@ -11,7 +11,7 @@ const { width: W, rows: H } = WORLD;
 const SURFACE = -1;
 
 export function createSim(state) {
-  const rt = {
+  const fresh = () => ({
     mode: 'title',            // title | playing | hoisting | camp | descending | incident | reveal
     px: state.player.x, py: state.player.y,
     cx: state.player.x, cy: state.player.y,
@@ -31,7 +31,8 @@ export function createSim(state) {
     throttle: 0,
     time: 0,
     events: [],
-  };
+  });
+  const rt = fresh();
 
   const idx = (x, y) => y * W + x;
   const emit = (type, data) => rt.events.push({ type, ...data });
@@ -378,6 +379,8 @@ export function createSim(state) {
 
   return {
     rt, state, update, cell, solidAt,
+    // After the state object has been replaced in place (a new dig), start the runtime over from it.
+    reset() { Object.assign(rt, fresh()); },
     begin() {
       rt.px = rt.cx = state.player.x; rt.py = rt.cy = state.player.y;
       rt.mode = 'playing';

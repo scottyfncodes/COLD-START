@@ -16,7 +16,7 @@ export function newState(seed = (Math.random() * 0x7fffffff) | 0) {
     v: SAVE_VERSION,
     seed,
     cells: generate(seed),
-    seen: new Uint8Array(CELLS),
+    seen: new Uint8Array(CELLS).fill(1, 0, WORLD.width * 3),   // the top three metres were surveyed from above
     player: { x: WORLD.shaftX, y: -1 },
     tool: 0,
     packTier: 0,

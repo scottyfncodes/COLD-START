@@ -44,7 +44,7 @@ export function hostOf(row) {
 }
 
 export const LAYERS = [
-  { from: 0, name: 'Surface', sub: 'Topsoil and clay' },
+  { from: 0, name: 'Surface', sub: 'Topsoil' },
   { from: 12, name: 'Upper crust', sub: 'Limestone' },
   { from: 30, name: 'Upper crust', sub: 'Sandstone' },
   { from: 45, name: 'Upper crust', sub: 'The granite shelf' },

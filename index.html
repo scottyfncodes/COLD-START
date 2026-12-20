@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>COLD START</title>
+<meta name="description" content="Earth's core has stopped. Dig to the centre of the planet and restart it. One planet. One shovel. No pressure.">
+<meta name="theme-color" content="#0d1318">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="COLD START">
+<meta property="og:title" content="COLD START">
+<meta property="og:description" content="One planet. One shovel. No pressure.">
+<link rel="stylesheet" href="styles/main.css">
+<link rel="preload" href="assets/fonts/barlow-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="view" aria-label="The dig"></canvas>
+
+<div id="stick" class="stick" hidden aria-hidden="true"><div class="stick-knob"></div></div>
+
+<main id="ui">
+  <!-- Loading -->
+  <section id="loading" class="overlay center" role="status" aria-live="polite">
+    <div class="plate loading-plate">
+      <p class="eyebrow">Bureau of Planetary Maintenance</p>
+      <p class="loading-title">Issuing shovel</p>
+      <div class="bar"><div id="loading-bar" class="bar-fill"></div></div>
+    </div>
+  </section>
+
+  <!-- Could not start -->
+  <section id="error" class="overlay center" hidden role="alert">
+    <div class="plate hazard error-plate">
+      <p class="eyebrow">Form 0-A · Notice of delay</p>
+      <h2 id="error-title">The dig could not start</h2>
+      <p id="error-text" class="memo"></p>
+      <button id="error-retry" class="btn primary" type="button">Try again</button>
+    </div>
+  </section>
+
+  <!-- Title -->
+  <section id="title" class="overlay title" hidden>
+    <div class="title-head">
+      <p class="eyebrow">Bureau of Planetary Maintenance · File 0003</p>
+      <h1 class="logo"><span>COLD</span><span>START</span></h1>
+      <p class="tagline">One planet. One shovel. No pressure.</p>
+    </div>
+    <div class="title-foot">
+      <dl class="status">
+        <div><dt>Earth status</dt><dd class="warn">Critical</dd></div>
+        <div><dt>Global mean</dt><dd class="cold"><span id="title-temp">4.0°C</span> ▼</dd></div>
+        <div><dt>Core access</dt><dd>6,371 km ↓</dd></div>
+      </dl>
+      <button id="btn-start" class="btn primary big" type="button">Begin dig</button>
+      <button id="btn-new" class="btn text" type="button" hidden>Abandon this dig and start a new one</button>
+      <p class="credit"><span data-haveanapp>by HaveAnApp</span></p>
+    </div>
+  </section>
+
+  <!-- HUD -->
+  <section id="hud" hidden>
+    <div class="hud-top">
+      <div class="plate readout" id="hud-depth">
+        <span class="label">Depth</span>
+        <span class="value"><span id="depth-value">0</span><small> m</small></span>
+        <span class="sub" id="layer-name">Surface</span>
+      </div>
+      <div class="plate readout" id="hud-funds">
+        <span class="label">Funding</span>
+        <span class="value">§<span id="funding-value">0</span></span>
+        <span class="sub pack" id="pack" aria-label="Pack"></span>
+      </div>
+      <div class="plate readout cold" id="hud-temp">
+        <span class="label">Global mean</span>
+        <span class="value"><span id="temp-value">4.0°C</span></span>
+        <span class="sub" id="temp-stage">Chilly ▼</span>
+      </div>
+    </div>
+    <div class="plate objective" id="objective" aria-live="polite">
+      <span class="label">Next</span>
+      <strong id="objective-title">Dig</strong>
+      <span id="objective-detail" class="memo"></span>
+    </div>
+    <div id="radio" class="plate radio" hidden role="status">
+      <span class="label" id="radio-from"></span>
+      <p id="radio-text" class="memo"></p>
+    </div>
+    <p id="hint" class="hint" hidden role="status"></p>
+    <button id="btn-menu" class="btn square small" type="button" aria-label="Menu">≡</button>
+    <div class="actions">
+      <button id="btn-charge" class="btn square" type="button" hidden aria-label="Place a blasting charge">
+        <span class="glyph">✹</span><span class="cap">Charge <b id="charge-count">0</b></span>
+      </button>
+      <button id="btn-hoist" class="btn square primary" type="button" aria-label="Hoist to the surface">
+        <span class="glyph">▲</span><span class="cap" id="hoist-label">Hoist</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- Camp -->
+  <section id="camp" class="sheet" hidden aria-label="Surface camp">
+    <header class="sheet-head">
+      <div>
+        <p class="eyebrow">Field office · Form 12-A</p>
+        <h2>Requisitions</h2>
+      </div>
+      <div class="tabs" role="tablist">
+        <button id="tab-catalogue" class="tab" role="tab" aria-selected="true" type="button">Catalogue</button>
+        <button id="tab-log" class="tab" role="tab" aria-selected="false" type="button">Log</button>
+      </div>
+    </header>
+    <div class="stores" id="stores"></div>
+    <div class="sheet-body" id="catalogue"></div>
+    <div class="sheet-body" id="log" hidden></div>
+    <footer class="sheet-foot">
+      <button id="btn-descend" class="btn primary big" type="button">Descend ▾</button>
+    </footer>
+  </section>
+
+  <!-- Incident -->
+  <section id="incident" class="overlay center" hidden role="alert">
+    <div class="plate hazard incident-plate">
+      <p class="eyebrow">Incident report · Form 9-C</p>
+      <h2 id="incident-cause"></h2>
+      <dl class="status tight">
+        <div><dt>Cargo lost</dt><dd id="incident-lost">0</dd></div>
+        <div><dt>Employee</dt><dd>Recoverable</dd></div>
+        <div><dt>Action</dt><dd>Hoisting</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- Phase One report -->
+  <section id="report" class="overlay center scrim" hidden>
+    <div class="plate report-plate">
+      <p class="eyebrow">Survey report · Phase One</p>
+      <h2>The Earth has a nameplate.</h2>
+      <p class="memo">At 120 m the lease ends on plating that is not rock, is warm, and is wider than anything the Bureau has a form for. The planet appears to be equipment. The equipment appears to be overdue for service.</p>
+      <dl class="status grid" id="report-stats"></dl>
+      <p class="memo cold">Phase Two, the deep crust, is pending funding. In the meantime: there is heat in that pipe, and a camp upstairs that could use it.</p>
+      <button id="btn-report-close" class="btn primary big" type="button">Return to the dig</button>
+    </div>
+  </section>
+
+  <!-- Menu -->
+  <section id="menu" class="overlay center scrim" hidden>
+    <div class="plate menu-plate">
+      <p class="eyebrow">Field settings</p>
+      <h2>Paused</h2>
+      <button id="btn-sound" class="btn row" type="button" aria-pressed="true">Sound <b>On</b></button>
+      <button id="btn-music" class="btn row" type="button" aria-pressed="true">Music <b>On</b></button>
+      <button id="btn-quit" class="btn row" type="button">Save and return to title</button>
+      <button id="btn-resume" class="btn primary big" type="button">Resume</button>
+      <p class="credit">COLD START · Phase One · <span data-haveanapp>by HaveAnApp</span></p>
+    </div>
+  </section>
+</main>
+
+<noscript><p class="noscript">COLD START needs JavaScript to dig.</p></noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

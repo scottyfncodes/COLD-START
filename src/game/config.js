@@ -1,14 +1,14 @@
 // Every tunable number lives here. FEEL mirrors the creative direction's play.feel block.
 
 export const WORLD = {
-  width: 9,            // the lease is 9 m wide
+  width: 7,            // the lease is 7 m wide
   rows: 126,           // rows generated for Phase One
   anomalyRow: 120,     // the top of the return line
   rockRow: 12,         // first row the shovel cannot touch
   granite: [45, 47],   // the granite shelf, inclusive
   aquifer: [79, 82],   // the flooded band, inclusive
   warmRow: 84,         // rock is warm from here down
-  shaftX: 4,           // column the headframe stands over
+  shaftX: 3,           // column the headframe stands over
 };
 
 export const FEEL = {

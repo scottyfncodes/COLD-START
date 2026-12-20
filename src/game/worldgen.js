@@ -1,4 +1,4 @@
-// Seeded generation of the Phase One lease: a 9 m wide column from the surface to the anomaly.
+// Seeded generation of the Phase One lease: a 7 m wide column from the surface to the anomaly.
 // Pure: no rendering, no storage. generate(seed) always returns the same cells for the same seed.
 
 import { WORLD } from './config.js';
