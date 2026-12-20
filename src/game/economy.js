@@ -1,0 +1,129 @@
+// The requisitions catalogue: everything the operation can buy or build, what it costs and what it changes.
+// Each entry changes what the digger can do; none is a bigger number for its own sake.
+
+import { MAX_CHARGES } from './config.js';
+
+export const RESOURCE_NAMES = {
+  funding: 'Funding', steel: 'Steel', copperBar: 'Copper', coal: 'Coal', iron: 'Iron ore', copper: 'Copper ore',
+};
+
+export const CATALOGUE = [
+  {
+    id: 'pickaxe', form: '12-A', name: 'Pickaxe', kind: 'tool',
+    desc: 'Rated for rock. The shovel was rated for optimism.',
+    effect: 'Digs limestone, sandstone, shale and ore.',
+    cost: { funding: 120 },
+    visible: () => true, owned: (s) => s.tool >= 1,
+    apply: (s) => { s.tool = Math.max(s.tool, 1); },
+  },
+  {
+    id: 'pack1', form: '14-C', name: 'Pack frame, large', kind: 'gear',
+    desc: 'Holds ten. The Bureau weighed a person and subtracted.',
+    effect: 'Pack carries 10 instead of 6.',
+    cost: { funding: 150 },
+    visible: (s) => s.flags.firstHoist, owned: (s) => s.packTier >= 1,
+    apply: (s) => { s.packTier = Math.max(s.packTier, 1); },
+  },
+  {
+    id: 'lamp1', form: '14-D', name: 'Carbide lamp', kind: 'gear',
+    desc: 'See the ore before you find out the hard way.',
+    effect: 'Lights rock 4 m around you instead of 2.5.',
+    cost: { funding: 180 },
+    visible: (s) => s.flags.firstHoist, owned: (s) => s.lampTier >= 1,
+    apply: (s) => { s.lampTier = Math.max(s.lampTier, 1); },
+  },
+  {
+    id: 'furnace', form: '20-A', name: 'Furnace No. 1', kind: 'machine',
+    desc: 'The crew call it Bessie. There is no crew.',
+    effect: 'Smelts iron ore into steel and copper ore into copper, on its own, while it has coal.',
+    cost: { funding: 260 },
+    visible: (s) => s.tool >= 1, owned: (s) => s.built.furnace,
+    apply: (s) => { s.built.furnace = true; },
+  },
+  {
+    id: 'charge', form: '31-X', name: 'Blasting charge', kind: 'consumable',
+    desc: 'Clears a three-metre square. Stand elsewhere.',
+    effect: 'One charge. Breaks soil and rock, not granite.',
+    cost: { funding: 35 },
+    visible: (s) => s.tool >= 1, owned: () => false,
+    available: (s) => s.charges < MAX_CHARGES,
+    apply: (s) => { s.charges = Math.min(MAX_CHARGES, s.charges + 1); },
+  },
+  {
+    id: 'drill', form: '22-B', name: 'Pneumatic drill, Model 7', kind: 'tool',
+    desc: 'The Persuader. Granite has not yet been persuaded of anything.',
+    effect: 'Drills continuously. Passes granite and basalt.',
+    cost: { steel: 6, funding: 380 },
+    visible: (s) => s.built.furnace, owned: (s) => s.tool >= 2,
+    apply: (s) => { s.tool = Math.max(s.tool, 2); },
+  },
+  {
+    id: 'pack2', form: '14-E', name: 'Pack frame, steel', kind: 'gear',
+    desc: 'Holds sixteen. Do not ask what it weighs empty.',
+    effect: 'Pack carries 16.',
+    cost: { steel: 4 },
+    visible: (s) => s.built.furnace && s.packTier >= 1, owned: (s) => s.packTier >= 2,
+    apply: (s) => { s.packTier = 2; },
+  },
+  {
+    id: 'lamp2', form: '14-F', name: 'Arc lamp', kind: 'gear',
+    desc: 'Technically a searchlight. Technically yours.',
+    effect: 'Lights rock 6 m around you.',
+    cost: { copperBar: 3, funding: 200 },
+    visible: (s) => s.built.furnace && s.lampTier >= 1, owned: (s) => s.lampTier >= 2,
+    apply: (s) => { s.lampTier = 2; },
+  },
+  {
+    id: 'pump', form: '24-A', name: 'Dewatering pump', kind: 'machine',
+    desc: 'Nameplate reads BIG SIP. Nobody will say who ordered the nameplate.',
+    effect: 'Drains the aquifer by itself, a row at a time.',
+    cost: { steel: 4, copperBar: 6, funding: 200 },
+    visible: (s) => s.flags.hitWater || s.tool >= 2, owned: (s) => s.built.pump,
+    apply: (s) => { s.built.pump = true; },
+  },
+  {
+    id: 'lift', form: '26-A', name: 'Bucket line', kind: 'machine',
+    desc: 'Hauls ore to the surface without you. Your pack is now largely ceremonial.',
+    effect: 'Everything you dig is sent up automatically. The pack never fills.',
+    cost: { steel: 8, copperBar: 4, funding: 550 },
+    visible: (s) => s.tool >= 2, owned: (s) => s.built.lift,
+    apply: (s) => { s.built.lift = true; },
+  },
+  {
+    id: 'tap', form: '40-A', name: 'Thermal tap', kind: 'machine',
+    desc: 'Clamp it to the warm thing. Do not think about what the warm thing is for.',
+    effect: 'Pipes heat from the return line to the camp. The surface notices.',
+    cost: { steel: 10, copperBar: 10, funding: 400 },
+    visible: (s) => s.flags.anomaly, owned: (s) => s.built.tap,
+    apply: (s) => { s.built.tap = true; s.tapClock = s.clock; },
+  },
+];
+
+const have = (s, key) => (key === 'funding' ? s.funding : s.stores[key]);
+
+export function missing(state, item) {
+  const lack = {};
+  for (const [key, need] of Object.entries(item.cost)) {
+    const short = need - have(state, key);
+    if (short > 0) lack[key] = short;
+  }
+  return lack;
+}
+
+export function canBuy(state, item) {
+  if (!item.visible(state) || item.owned(state)) return false;
+  if (item.available && !item.available(state)) return false;
+  return Object.keys(missing(state, item)).length === 0;
+}
+
+export function buy(state, id) {
+  const item = CATALOGUE.find((c) => c.id === id);
+  if (!item || !canBuy(state, item)) return false;
+  for (const [key, need] of Object.entries(item.cost)) {
+    if (key === 'funding') state.funding -= need; else state.stores[key] -= need;
+  }
+  item.apply(state);
+  return true;
+}
+
+export const visibleItems = (state) => CATALOGUE.filter((c) => c.visible(state));

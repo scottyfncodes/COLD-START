@@ -1,0 +1,344 @@
+// The Bureau's paperwork: title, HUD, radio, the requisitions sheet, incident and survey reports.
+// Reads the simulation, never writes it; every change goes through the actions it is handed.
+// Anything that came out of a save (log text) is written with textContent, never as markup.
+
+import { layerAt } from '../game/materials.js';
+import { packCount, packCap } from '../game/state.js';
+import { globalTemp, stageOf, STAGE_NAMES, formatTemp } from '../game/climate.js';
+import { visibleItems, canBuy, missing, RESOURCE_NAMES } from '../game/economy.js';
+import { objective, refusal } from '../game/story.js';
+import { ECONOMY } from '../game/config.js';
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+};
+const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+const show = (node, on) => { if (node.hidden === on) node.hidden = !on; };
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+const INCIDENTS = {
+  boulder: 'Employee located under boulder',
+  charge: 'Employee stood next to own charge',
+};
+const VERB = { tool: 'Requisition', gear: 'Requisition', machine: 'Build', consumable: 'Buy' };
+
+export function createUi({ sim, view, settings, actions }) {
+  const { state, rt } = sim;
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const dom = {};
+  for (const id of ['loading', 'loading-bar', 'error', 'error-title', 'error-text', 'error-retry', 'title', 'title-temp',
+    'btn-start', 'btn-new', 'hud', 'depth-value', 'layer-name', 'funding-value', 'pack', 'temp-value', 'temp-stage',
+    'objective', 'objective-title', 'objective-detail', 'radio', 'radio-from', 'radio-text', 'hint', 'btn-menu',
+    'btn-charge', 'charge-count', 'btn-hoist', 'hoist-label', 'camp', 'tab-catalogue', 'tab-log', 'stores',
+    'catalogue', 'log', 'btn-descend', 'incident', 'incident-cause', 'incident-lost', 'report', 'report-stats',
+    'btn-report-close', 'menu', 'btn-sound', 'btn-music', 'btn-quit', 'btn-resume']) dom[id] = $(id);
+  const hoistGlyph = dom['btn-hoist'].querySelector('.glyph');
+  const actionsBox = dom['btn-hoist'].parentElement;
+
+  let shownFunding = state.funding, packSig = '', objSig = '', campSig = '', storesSig = '', logSig = '';
+  let tab = 'catalogue', menuOpen = false, confirmNew = 0, introHint = false;
+  const radio = { queue: [], t: 0 };
+  let hintT = 0;
+
+  // ---- hints and radio ----
+  function hint(text, seconds = 2.6) {
+    setText(dom.hint, text);
+    hintT = seconds;
+  }
+  function say(entry) { radio.queue.push(entry); }
+  function nextRadio() {
+    const e = radio.queue.shift();
+    if (!e) { show(dom.radio, false); return; }
+    setText(dom['radio-from'], e.from); setText(dom['radio-text'], e.text);
+    dom.radio.classList.toggle('find', e.kind === 'find');
+    dom.radio.hidden = true; void dom.radio.offsetWidth; dom.radio.hidden = false;      // replay the slide
+    radio.t = Math.min(9, 3.2 + e.text.length * 0.045);
+    actions.sound('radio');
+  }
+  dom.radio.addEventListener('click', () => { radio.t = 0; });
+
+  // ---- pack pips ----
+  function renderPack() {
+    const cap = packCap(state), n = packCount(state);
+    const sig = state.built.lift ? 'lift' : `${cap}:${state.pack.coal}:${state.pack.iron}:${state.pack.copper}`;
+    if (sig === packSig) return;
+    packSig = sig;
+    dom.pack.textContent = '';
+    if (state.built.lift) { dom.pack.append(el('span', 'word', 'Bucket line')); dom.pack.classList.remove('full'); return; }
+    const kinds = [...Array(state.pack.coal).fill('coal'), ...Array(state.pack.iron).fill('iron'), ...Array(state.pack.copper).fill('copper')];
+    if (cap <= 10) for (let i = 0; i < cap; i++) dom.pack.append(el('i', kinds[i] || ''));
+    dom.pack.append(el('span', 'word', n >= cap ? 'Full' : cap <= 10 ? '' : `Pack ${n}/${cap}`));
+    dom.pack.classList.toggle('full', n >= cap);
+    dom.pack.setAttribute('aria-label', `Pack ${n} of ${cap}`);
+  }
+
+  // ---- camp ----
+  function costChip(key, need, lack) {
+    const have = need - (lack[key] || 0);
+    const text = key === 'funding' ? `§${need}` : `${RESOURCE_NAMES[key]} ${have}/${need}`;
+    return el('span', lack[key] ? 'cost short' : 'cost', text);
+  }
+  function furnaceLine() {
+    const f = state.furnace;
+    if (f.job) return [`${Math.round((f.t / ECONOMY.smelt_s) * 100)}%`, f.job === 'iron' ? 'Smelting steel' : 'Smelting copper', true];
+    if (state.stores.iron + state.stores.copper === 0) return ['Idle', 'Furnace: no ore', false];
+    return ['Cold', 'Furnace: no coal', false];
+  }
+  function renderStores() {
+    const s = state.stores;
+    const rows = [[`§${state.funding}`, 'Funding'], [s.coal, 'Coal'], [s.iron, 'Iron ore'], [s.copper, 'Copper ore']];
+    if (state.built.furnace) { rows.push([s.steel, 'Steel'], [s.copperBar, 'Copper']); rows.push(furnaceLine()); }
+    if (state.charges) rows.push([state.charges, 'Charges']);
+    const sig = JSON.stringify(rows);
+    if (sig === storesSig) return;
+    storesSig = sig;
+    dom.stores.textContent = '';
+    for (const [value, label, working] of rows) {
+      const box = el('div', working ? 'store working' : 'store');
+      box.append(el('b', null, String(value)), el('span', null, label));
+      dom.stores.append(box);
+    }
+  }
+  function renderCatalogue() {
+    const items = visibleItems(state);
+    const sig = items.map((it) => `${it.id}${it.owned(state) ? 'o' : ''}${canBuy(state, it) ? 'y' : ''}${JSON.stringify(missing(state, it))}`).join('|') + state.charges;
+    if (sig === campSig) return;
+    campSig = sig;
+    dom.catalogue.textContent = '';
+    const open = items.filter((it) => !it.owned(state)), owned = items.filter((it) => it.owned(state));
+    for (const it of open) {
+      const ok = canBuy(state, it), lack = missing(state, it);
+      const card = el('article', ok ? 'item ready' : 'item');
+      const head = el('div');
+      head.append(el('p', 'form', `FORM ${it.form}`), el('h3', null, it.name));
+      const btn = el('button', ok ? 'btn primary' : 'btn', VERB[it.kind]);
+      btn.type = 'button'; btn.disabled = !ok;
+      if (it.available && !it.available(state)) btn.textContent = 'Full';
+      btn.addEventListener('click', () => actions.buy(it.id));
+      const costs = el('div', 'costs');
+      for (const [key, need] of Object.entries(it.cost)) costs.append(costChip(key, need, lack));
+      card.append(head, btn, el('p', 'effect', it.effect), el('p', 'desc', it.desc), costs);
+      dom.catalogue.append(card);
+    }
+    for (const it of owned) {
+      const card = el('article', 'item owned');
+      card.append(el('h3', null, it.name), el('span', 'stamp', it.kind === 'machine' ? 'Built' : 'Issued'));
+      dom.catalogue.append(card);
+    }
+  }
+  function renderLog() {
+    const sig = `${state.log.length}:${state.log.at(-1)?.at}`;
+    if (sig === logSig) return;
+    logSig = sig;
+    dom.log.textContent = '';
+    if (!state.log.length) { dom.log.append(el('p', 'empty memo', 'Nothing on file.')); return; }
+    for (let i = state.log.length - 1; i >= 0; i--) {
+      const e = state.log[i];
+      const row = el('div', e.kind === 'find' ? 'entry find' : 'entry');
+      row.append(el('span', 'label', `${e.from} · ${clock(e.at)}`), el('p', 'memo', e.text));
+      dom.log.append(row);
+    }
+  }
+  function setTab(next) {
+    tab = next;
+    dom['tab-catalogue'].setAttribute('aria-selected', String(tab === 'catalogue'));
+    dom['tab-log'].setAttribute('aria-selected', String(tab === 'log'));
+    show(dom.catalogue, tab === 'catalogue'); show(dom.log, tab === 'log');
+  }
+  dom['tab-catalogue'].addEventListener('click', () => { actions.sound('ui'); setTab('catalogue'); });
+  dom['tab-log'].addEventListener('click', () => { actions.sound('ui'); setTab('log'); });
+  dom['btn-descend'].addEventListener('click', () => actions.descend());
+
+  // ---- report ----
+  function renderReport() {
+    const rows = [['Depth', `${state.maxDepth} m`], ['Time on site', clock(state.clock)], ['Blocks dug', state.stats.blocks],
+      ['Ore raised', state.stats.ore], ['Incidents', state.stats.incidents], ['Global mean', formatTemp(globalTemp(state))]];
+    dom['report-stats'].textContent = '';
+    for (const [k, v] of rows) {
+      const d = el('div'); d.append(el('dt', null, k), el('dd', k === 'Global mean' ? 'cold' : null, String(v)));
+      dom['report-stats'].append(d);
+    }
+  }
+  dom['btn-report-close'].addEventListener('click', () => actions.closeReport());
+
+  // ---- menu ----
+  function syncMenu() {
+    for (const [id, key] of [['btn-sound', 'sound'], ['btn-music', 'music']]) {
+      dom[id].setAttribute('aria-pressed', String(settings[key]));
+      dom[id].querySelector('b').textContent = settings[key] ? 'On' : 'Off';
+    }
+  }
+  function openMenu(on) {
+    if (rt.mode === 'title' && on) return;
+    menuOpen = on; show(dom.menu, on); actions.pause(on);
+    if (on) { syncMenu(); dom['btn-resume'].focus({ preventScroll: true }); }
+  }
+  dom['btn-menu'].addEventListener('click', () => { actions.sound('ui'); openMenu(true); });
+  dom['btn-resume'].addEventListener('click', () => { actions.sound('ui'); openMenu(false); });
+  dom['btn-sound'].addEventListener('click', () => { actions.setSetting('sound', !settings.sound); syncMenu(); actions.sound('ui'); });
+  dom['btn-music'].addEventListener('click', () => { actions.setSetting('music', !settings.music); syncMenu(); actions.sound('ui'); });
+  dom['btn-quit'].addEventListener('click', () => { openMenu(false); actions.quit(); });
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Escape') return;
+    if (rt.mode === 'camp' && !menuOpen) actions.descend(); else openMenu(!menuOpen);
+  });
+
+  // ---- title ----
+  dom['btn-start'].addEventListener('click', () => actions.start());
+  dom['btn-new'].addEventListener('click', () => {
+    if (performance.now() - confirmNew < 4000) { confirmNew = 0; actions.newDig(); return; }
+    confirmNew = performance.now();
+    setText(dom['btn-new'], `Press again to abandon ${state.maxDepth} m of work`);
+  });
+  dom['btn-hoist'].addEventListener('click', () => actions.hoist());
+  dom['btn-charge'].addEventListener('click', () => actions.charge());
+
+  // an ore chip flies from the rock face to the pack readout
+  function fly(item, x, y) {
+    if (document.querySelectorAll('.fly').length > 8) return;
+    const from = view.project(x, y), to = dom.pack.getBoundingClientRect();
+    const chip = el('i', `fly ${item}`);
+    chip.style.transform = `translate(${from.x - 6}px, ${from.y - 6}px)`;
+    document.body.append(chip);
+    requestAnimationFrame(() => {
+      chip.style.transform = `translate(${to.left + 8}px, ${to.top + 2}px) scale(0.6)`;
+      chip.style.opacity = '0.4';
+    });
+    setTimeout(() => chip.remove(), 460);
+  }
+
+  return {
+    say, hint,
+    loading(p) { dom['loading-bar'].style.width = `${Math.round(p * 100)}%`; },
+    error(title, text) {
+      show(dom.loading, false); show(dom.title, false); show(dom.hud, false);
+      setText(dom['error-title'], title); setText(dom['error-text'], text); show(dom.error, true);
+      dom['error-retry'].addEventListener('click', () => location.reload(), { once: true });
+      dom['error-retry'].focus({ preventScroll: true });
+    },
+    // Back to (or first arrival at) the title screen.
+    title(hasSave) {
+      show(dom.loading, false);
+      setText(dom['btn-start'], hasSave ? `Resume dig · ${state.maxDepth} m` : 'Begin dig');
+      setText(dom['btn-new'], 'Abandon this dig and start a new one');
+      show(dom['btn-new'], hasSave);
+      confirmNew = 0; radio.queue.length = 0; show(dom.radio, false); show(dom.hint, false);
+      show(dom.title, true);
+      dom.title.setAttribute('data-ready', '');
+      dom['btn-start'].focus({ preventScroll: true });
+    },
+    reset() {
+      shownFunding = state.funding; packSig = objSig = campSig = storesSig = logSig = ''; introHint = false;
+      radio.queue.length = 0; radio.t = 0; hintT = 0; show(dom.radio, false);
+    },
+    menuOpen: () => menuOpen,
+    closeMenu() { if (menuOpen) openMenu(false); },
+
+    onEvents(events) {
+      for (const e of events) {
+        switch (e.type) {
+          case 'collect': fly(e.item, e.x, e.y); break;
+          case 'packFull':
+            hint('Pack full. Hoist to unload.', 4);
+            dom['btn-hoist'].classList.remove('pulse'); void dom['btn-hoist'].offsetWidth; dom['btn-hoist'].classList.add('pulse');
+            break;
+          case 'packRefuse': hint('Pack full. Hoist to unload.'); break;
+          case 'clank': hint(refusal(e.mat, e.need, state)); break;
+          case 'water': hint(state.built.pump ? 'Flooded. The pump is working on it.' : 'Flooded. Needs the dewatering pump.'); break;
+          case 'boundary': hint('Edge of the lease. The Bureau rented seven metres.'); break;
+          case 'depth': {
+            const v = dom['depth-value'].parentElement;
+            v.classList.remove('tick'); void v.offsetWidth; v.classList.add('tick');
+            break;
+          }
+          case 'unload': hint(`Unloaded ${e.total} to stores. Royalty §${e.royalty}.`, 2.2); break;
+          case 'incident':
+            setText(dom['incident-cause'], INCIDENTS[e.cause] || 'Incident');
+            setText(dom['incident-lost'], e.lost ? `${e.lost} ore` : 'Nothing');
+            break;
+          case 'camp': setTab('catalogue'); dom.catalogue.scrollTop = 0; break;
+          default: break;
+        }
+      }
+    },
+
+    // Once per frame.
+    update(dt) {
+      const mode = rt.mode;
+      const inGame = mode !== 'title';
+      show(dom.title, mode === 'title');
+      const cinematic = mode === 'reveal';
+      show(dom.hud, inGame && !cinematic);
+      if (dom.hud.dataset.mode !== mode) dom.hud.dataset.mode = mode;
+      const camp = mode === 'camp';
+      if (camp !== dom.camp.hasAttribute('data-open')) {
+        dom.camp.toggleAttribute('data-open', camp); show(dom.camp, camp);
+        if (camp) dom['btn-descend'].focus({ preventScroll: true });
+      }
+      show(dom.incident, mode === 'incident');
+      const report = mode === 'reveal' && rt.revealT >= 8;
+      if (report !== dom.report.hasAttribute('data-open')) {
+        if (report) renderReport();
+        dom.report.toggleAttribute('data-open', report); show(dom.report, report);
+        if (report) dom['btn-report-close'].focus({ preventScroll: true });
+      }
+
+      const temp = globalTemp(state);
+      if (mode === 'title') { setText(dom['title-temp'], formatTemp(temp)); return; }
+
+      // readouts
+      const row = Math.round(rt.py);
+      setText(dom['depth-value'], String(Math.max(0, row + 1)));
+      setText(dom['layer-name'], row < 0 ? 'Surface camp' : layerAt(row).sub);
+      if (shownFunding !== state.funding) {
+        const d = state.funding - shownFunding;
+        shownFunding = Math.abs(d) < 1 ? state.funding : shownFunding + d * Math.min(1, dt * 10);
+        if (Math.abs(state.funding - shownFunding) < 1) shownFunding = state.funding;
+      }
+      setText(dom['funding-value'], String(Math.round(shownFunding)));
+      renderPack();
+      setText(dom['temp-value'], formatTemp(temp));
+      setText(dom['temp-stage'], `${STAGE_NAMES[stageOf(temp)]} ${state.built.tap ? '▾ slowed' : '▼'}`);
+
+      const obj = objective(state);
+      const sig = obj.title + obj.detail;
+      if (sig !== objSig) {
+        const first = objSig === '';
+        objSig = sig;
+        setText(dom['objective-title'], obj.title); setText(dom['objective-detail'], obj.detail);
+        if (!first) { dom.objective.classList.remove('changed'); void dom.objective.offsetWidth; dom.objective.classList.add('changed'); }
+      }
+
+      // controls
+      const playing = mode === 'playing';
+      show(actionsBox, playing); show(dom['btn-menu'], !camp && mode !== 'incident');
+      if (playing) {
+        const top = rt.cy < 0;
+        setText(dom['hoist-label'], top ? 'Camp' : 'Hoist'); setText(hoistGlyph, top ? '§' : '▲');
+        dom['btn-hoist'].setAttribute('aria-label', top ? 'Open the requisitions catalogue' : 'Hoist to the surface');
+        show(dom['btn-charge'], state.charges > 0 && !top);
+        setText(dom['charge-count'], String(state.charges));
+        if (!introHint && state.stats.blocks === 0) {
+          introHint = true;
+          hint(coarse ? 'Drag anywhere to dig' : 'Arrow keys or WASD to dig', 60);
+        } else if (introHint && state.stats.blocks > 0 && hintT > 10) hintT = 0.4;
+      }
+
+      if (camp) { renderStores(); if (tab === 'catalogue') renderCatalogue(); else renderLog(); }
+
+      // hint and radio timers
+      if (hintT > 0) { hintT -= dt; if (hintT <= 0) hintT = 0; }
+      show(dom.hint, hintT > 0 && playing);
+      const canTalk = playing || mode === 'descending' || mode === 'hoisting';
+      if (radio.t > 0) { radio.t -= dt; if (radio.t <= 0) { show(dom.radio, false); radio.t = -0.6; } }
+      else if (radio.t < 0) radio.t = Math.min(0, radio.t + dt);
+      else if (canTalk && radio.queue.length) nextRadio();
+      if (!canTalk && radio.t > 0) { radio.t = 0; show(dom.radio, false); }
+      show(dom.objective, dom.radio.hidden);          // one message slot: the radio borrows the objective's place
+    },
+  };
+}

@@ -1,0 +1,32 @@
+{
+ "name": "sand",
+ "pbrMetallicRoughness": {
+  "baseColorTexture": "sand_basecolor.png",
+  "metallicRoughnessTexture": "sand_orm.png",
+  "metallicFactor": 1.0,
+  "roughnessFactor": 1.0
+ },
+ "normalTexture": "sand_normal.png",
+ "occlusionTexture": "sand_orm.png",
+ "emissiveTexture": null,
+ "tiling_m": 2.0,
+ "three": {
+  "type": "MeshStandardMaterial",
+  "map": "sand_basecolor.png (SRGBColorSpace, RepeatWrapping)",
+  "normalMap": "sand_normal.png",
+  "roughnessMap": "sand_orm.png",
+  "metalnessMap": "sand_orm.png",
+  "aoMap": "sand_orm.png",
+  "displacementMap": "sand_height16.png (optional)",
+  "emissiveMap": null
+ },
+ "averages": {
+  "basecolor_srgb": [
+   0.804,
+   0.709,
+   0.521
+  ],
+  "roughness": 0.9,
+  "metallic": 0.0
+ }
+}

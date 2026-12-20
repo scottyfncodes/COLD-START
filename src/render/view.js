@@ -1,0 +1,200 @@
+// The view: owns the renderer, the scene and the camera, and turns simulation events into what you see.
+
+import * as THREE from 'three';
+import { WORLD, FEEL } from '../game/config.js';
+import { MATERIALS, hostOf, M } from '../game/materials.js';
+import { globalTemp, freeze01 } from '../game/climate.js';
+import { createBlocks, wx, wy } from './blocks.js';
+import { createDigger } from './digger.js';
+import { createFx } from './fx.js';
+import { createSurface } from './surface.js';
+import { createAnomaly } from './anomaly.js';
+
+const W = WORLD.width;
+const FOV = 38;
+const LEASE_VIEW = W + 1.3;          // metres of width the camera always keeps in frame underground
+
+export function createView(canvas, assets, sim) {
+  const { state } = sim;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#05070a');
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 1400);
+
+  const fx = createFx(scene);
+  const surface = createSurface(scene, assets, fx);
+  const blocks = createBlocks(scene, assets, state);
+  const digger = createDigger(scene);
+  const anomaly = createAnomaly(scene);
+
+  // charges waiting on their fuse
+  const chargeGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.3, 8);
+  const chargeMat = new THREE.MeshStandardMaterial({ color: '#c8322a', roughness: 0.6, emissive: '#ff2a10', emissiveIntensity: 0 });
+  const chargeMeshes = [];
+  const flash = new THREE.PointLight('#ffd08a', 0, 16, 1.4);
+  scene.add(flash);
+
+  const cam = { x: 0, y: 2, dist: 24, lookY: 2, aspect: 1, halfH: 8 };
+  let time = 0, quality = 1;
+
+  function distanceFor(width) {
+    const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    const byWidth = width / 2 / (t * cam.aspect);
+    const byHeight = 11.5 / 2 / t;                    // never fewer than ~11 rows
+    return Math.max(byWidth, byHeight);
+  }
+
+  function resize() {
+    const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * quality);
+    renderer.setSize(w, h, false);
+    cam.aspect = w / h;
+    camera.aspect = cam.aspect;
+    camera.updateProjectionMatrix();
+  }
+
+  function onEvents(events) {
+    for (const e of events) {
+      switch (e.type) {
+        case 'hit': {
+          const col = MATERIALS[e.mat].color;
+          blocks.strike(e.x, e.y);
+          fx.chips(wx(e.x), wy(e.y), col, e.tool === 'drill' ? 2 : 4, { speed: 2.6, dir: sim.rt.aim });
+          if (MATERIALS[e.mat].family === 'soft') fx.puff(wx(e.x), wy(e.y), col, 1, 0.7);
+          fx.kick(e.tool === 'drill' ? FEEL.hit_shake_m * 0.5 : FEEL.hit_shake_m);
+          break;
+        }
+        case 'clank':
+          blocks.strike(e.x, e.y);
+          fx.chips(wx(e.x) - sim.rt.aim.x * 0.4, wy(e.y) + sim.rt.aim.y * 0.4, '#fff1c8', 6, { speed: 4.5, glow: true, size: 0.45 });
+          fx.kick(FEEL.hit_shake_m * 0.8);
+          break;
+        case 'break': {
+          const col = MATERIALS[e.mat].color;
+          fx.chips(wx(e.x), wy(e.y), col, e.cause === 'blast' ? 7 : 13, { speed: e.cause === 'blast' ? 7 : 4.2, size: 1.25 });
+          fx.puff(wx(e.x), wy(e.y), MATERIALS[hostOf(e.y)].color, e.cause === 'blast' ? 1 : 3);
+          fx.kick(FEEL.break_shake_m);
+          blocks.markDirty();
+          break;
+        }
+        case 'collect':
+          fx.chips(wx(e.x), wy(e.y), MATERIALS[{ coal: M.COAL, iron: M.IRON, copper: M.COPPER }[e.item]].color, 5, { speed: 3, glow: e.item !== 'coal', size: 0.8 });
+          break;
+        case 'land':
+          digger.land(e.speed);
+          if (e.speed > 6) { fx.puff(wx(e.x), wy(e.y) - 0.4, MATERIALS[hostOf(e.y)].color, 3); fx.kick(Math.min(0.14, e.speed / 120)); }
+          break;
+        case 'boulderWarn': fx.puff(wx(e.x), wy(e.y) - 0.45, '#8e8a86', 2, 0.7); break;
+        case 'boulderDrop': blocks.markDirty(); break;
+        case 'boulderLand':
+          blocks.markDirty(); fx.kick(0.22);
+          fx.puff(wx(e.x), wy(e.y) - 0.4, '#8e8a86', 5, 1.3);
+          fx.chips(wx(e.x), wy(e.y) - 0.3, '#8e8a86', 10, { speed: 4 });
+          break;
+        case 'explode':
+          fx.kick(0.45);
+          fx.puff(wx(e.x), wy(e.y), '#d8cfc0', 10, 2.2);
+          fx.chips(wx(e.x), wy(e.y), '#ffd08a', 26, { speed: 9, glow: true, size: 0.7 });
+          flash.position.set(wx(e.x), wy(e.y), 1.5); flash.intensity = 260;
+          blocks.markDirty();
+          break;
+        case 'water': fx.chips(wx(e.x), wy(e.y) + 0.3, '#7fc4e0', 6, { speed: 3, size: 0.6 }); break;
+        case 'drain': case 'reveal': case 'heal': case 'arrived': case 'camp': blocks.markDirty(); break;
+        case 'incident': fx.kick(0.5); break;
+        case 'anomaly': fx.kick(0.3); break;
+        default: break;
+      }
+    }
+  }
+
+  function updateCamera(dt, snap) {
+    const { rt } = sim;
+    const mode = rt.mode;
+    const py = -(rt.py + 0.5);
+    const surfaceK = THREE.MathUtils.clamp(1 - (rt.py + 1) / 7, 0, 1);       // 1 at the surface, 0 by 6 m down
+    const portrait = cam.aspect < 1;
+
+    let lookX = 0, lookY, dist, lift;
+    const follow = distanceFor(LEASE_VIEW);
+    if (mode === 'title') {
+      dist = distanceFor(portrait ? 12.5 : 22) * (portrait ? 1 : 0.92);
+      lookY = portrait ? 3.1 : 1.6; lift = 2.4;
+      lookX = Math.sin(time * 0.12) * 0.25;
+    } else if (mode === 'reveal') {
+      const t = rt.revealT;
+      const out = THREE.MathUtils.smootherstep(Math.min(1, t / 3.4), 0, 1);
+      const back = THREE.MathUtils.smootherstep(THREE.MathUtils.clamp((t - 4.6) / 1.6, 0, 1), 0, 1);
+      const wide = distanceFor(portrait ? 30 : 64);
+      const plate = distanceFor(portrait ? 5.2 : 9);
+      dist = THREE.MathUtils.lerp(THREE.MathUtils.lerp(follow, wide, out), plate, back);
+      lookY = THREE.MathUtils.lerp(THREE.MathUtils.lerp(py - 0.6, -WORLD.anomalyRow - (portrait ? 9 : 6), out), -WORLD.anomalyRow - 2.6, back);
+      lift = THREE.MathUtils.lerp(1.6, 0.4, back);
+    } else {
+      const camp = distanceFor(portrait ? 12.5 : 22) * (portrait ? 1 : 0.92);
+      dist = THREE.MathUtils.lerp(follow, camp, surfaceK);
+      const ahead = mode === 'hoisting' ? 2.5 : mode === 'descending' ? -2.5 : 0;
+      const surfaceY = !portrait ? 1.6 : mode === 'camp' ? -3.9 : 2.4;      // on a phone the camp sits above the requisitions sheet
+      lookY = THREE.MathUtils.lerp(py - 0.8 + ahead, surfaceY, surfaceK);
+      lift = THREE.MathUtils.lerp(1.7, 2.4, surfaceK);
+      if (mode === 'camp' && !portrait) lookX = 3.2;        // leave room for the requisitions panel on the right
+    }
+
+    const rate = snap ? 1 : 1 - Math.exp(-dt * (mode === 'hoisting' || mode === 'descending' ? 14 : mode === 'reveal' ? 3 : FEEL.camera_follow_per_s));
+    cam.x += (lookX - cam.x) * rate;
+    cam.lookY += (lookY - cam.lookY) * rate;
+    cam.dist += (dist - cam.dist) * (snap ? 1 : 1 - Math.exp(-dt * 4));
+    cam.y = cam.lookY;
+
+    camera.position.set(cam.x + fx.shake.x, cam.lookY + lift + fx.shake.y, 0.5 + cam.dist);
+    camera.lookAt(cam.x + fx.shake.x, cam.lookY + fx.shake.y, 0.5);
+    cam.halfH = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * cam.dist;
+    camera.far = 1400;
+  }
+
+  const _v = new THREE.Vector3();
+
+  return {
+    renderer, scene, camera, fx,
+    resize, onEvents,
+    setQuality(q) { quality = q; resize(); },
+    markDirty() { blocks.markDirty(); },
+    snapCamera() { updateCamera(0, true); },
+    // world cell -> CSS pixels, for flying collectibles to the HUD
+    project(x, y) {
+      _v.set(wx(x), wy(y), 0.5).project(camera);
+      return { x: (_v.x * 0.5 + 0.5) * canvas.clientWidth, y: (-_v.y * 0.5 + 0.5) * canvas.clientHeight };
+    },
+    render(dt) {
+      time += dt;
+      const temp = globalTemp(state);
+      const freeze = freeze01(temp);
+      updateCamera(dt, false);
+
+      const depth01 = THREE.MathUtils.clamp((-cam.lookY - 2) / 9, 0, 1);
+      blocks.setWindow(-(cam.lookY + cam.halfH + 3), -(cam.lookY - cam.halfH - 2));
+      blocks.setFreeze(freeze);
+      blocks.update(dt, sim, time);
+      digger.update(dt, sim, time);
+      surface.update(dt, time, freeze, state, sim, depth01);
+      anomaly.update(time, sim.rt.mode === 'reveal' ? sim.rt.revealT : -1, !!state.flags.anomaly, cam.lookY);
+      fx.update(dt);
+
+      // charges
+      while (chargeMeshes.length < sim.rt.charges.length) { const m = new THREE.Mesh(chargeGeo, chargeMat); scene.add(m); chargeMeshes.push(m); }
+      chargeMeshes.forEach((m, i) => {
+        const c = sim.rt.charges[i];
+        m.visible = !!c;
+        if (c) { m.position.set(wx(c.x) + 0.25, wy(c.y) - 0.33, 0.3); }
+      });
+      const fuse = sim.rt.charges[0];
+      chargeMat.emissiveIntensity = fuse ? (Math.sin(time * (10 + (1.4 - fuse.t) * 26)) > 0 ? 2.5 : 0) : 0;
+      flash.intensity *= Math.exp(-dt * 12);
+
+      renderer.render(scene, camera);
+    },
+  };
+}

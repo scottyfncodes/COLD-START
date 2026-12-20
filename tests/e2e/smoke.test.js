@@ -1,0 +1,122 @@
+// Browser smoke test: the real page, in Chromium, at phone and desktop sizes.
+//   npm run test:e2e            against a local server
+//   BASE_URL=https://… npm run test:e2e   against a deployment
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { serve } from '../../tools/serve.mjs';
+
+const PHONE = { width: 390, height: 664 }, DESKTOP = { width: 1280, height: 800 };
+let server, browser, base;
+
+before(async () => {
+  if (process.env.BASE_URL) base = process.env.BASE_URL.replace(/\/?$/, '/');
+  else { server = await serve(0); base = `http://127.0.0.1:${server.address().port}/`; }
+  // software WebGL, so the test runs the same on a laptop and on a CI runner with no GPU
+  browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+});
+after(async () => { await browser?.close(); server?.close(); });
+
+async function open(viewport, { touch = false } = {}) {
+  const context = await browser.newContext({ viewport, hasTouch: touch });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+  await page.goto(base);
+  return { context, page, errors };
+}
+const game = (page) => page.evaluate(() => ({ state: window.__game.state, depth: window.__game.depth, dug: window.__game.blocksDug, funding: window.__game.funding }));
+const ready = (page) => page.waitForSelector('#title[data-ready]', { timeout: 30000 });
+
+test('loads to the title with nothing missing, on a phone and on a desktop', async () => {
+  for (const viewport of [PHONE, DESKTOP]) {
+    const { context, page, errors } = await open(viewport);
+    await ready(page);
+    assert.equal(await page.isVisible('#btn-start'), true);
+    assert.equal(await page.isVisible('#loading'), false);
+    const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && [...document.querySelectorAll('#title *')].every((n) => n.getBoundingClientRect().right <= window.innerWidth + 1));
+    assert.ok(fits, `title fits ${viewport.width} px`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('keyboard: digging goes down, pays, and survives a reload', async () => {
+  const { context, page, errors } = await open(DESKTOP);
+  await ready(page);
+  await page.click('#btn-start');
+  await page.keyboard.down('ArrowDown');
+  await page.waitForFunction(() => window.__game.depth >= 3, null, { timeout: 30000 });
+  await page.keyboard.up('ArrowDown');
+  const before = await game(page);
+  assert.equal(before.state, 'playing');
+  assert.ok(before.funding >= 30 && before.dug >= 3, JSON.stringify(before));
+  assert.equal(await page.textContent('#depth-value'), String(before.depth));
+
+  await page.reload();
+  await ready(page);
+  assert.match(await page.textContent('#btn-start'), /Resume dig/);
+  await page.click('#btn-start');
+  const restored = await game(page);
+  assert.ok(restored.depth >= before.depth && restored.dug >= before.dug, `restored ${JSON.stringify(restored)} from ${JSON.stringify(before)}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('phone: one thumb dragged down digs, and the HUD stays on screen', async () => {
+  const { context, page, errors } = await open(PHONE, { touch: true });
+  await ready(page);
+  await page.click('#btn-start');
+  await page.mouse.move(195, 420); await page.mouse.down(); await page.mouse.move(195, 480, { steps: 4 });
+  await page.waitForFunction(() => window.__game.blocksDug >= 2, null, { timeout: 30000 });
+  await page.mouse.up();
+  const off = await page.evaluate(() => [...document.querySelectorAll('#hud .plate, #hud .btn')].filter((n) => n.offsetParent).filter((n) => { const r = n.getBoundingClientRect(); return r.left < 0 || r.right > window.innerWidth || r.top < 0 || r.bottom > window.innerHeight; }).map((n) => n.id || n.className));
+  assert.deepEqual(off, []);
+  for (const id of ['btn-hoist', 'btn-menu']) {
+    const box = await page.locator(`#${id}`).boundingBox();
+    assert.ok(box.width >= 44 && box.height >= 44, `${id} is a ${box.width}×${box.height} target`);
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('the camp sells things, and the dig carries on afterwards', async () => {
+  const { context, page, errors } = await open(PHONE, { touch: true });
+  await ready(page);
+  await page.click('#btn-start');
+  await page.evaluate(() => window.__game.debug.scene('camp'));
+  await page.waitForSelector('#camp[data-open]');
+  const before = (await game(page)).funding;
+  await page.click('#catalogue .item.ready .btn');
+  await page.waitForFunction((f) => window.__game.funding < f, before);
+  await page.click('#btn-descend');
+  await page.waitForFunction(() => window.__game.state === 'playing', null, { timeout: 15000 });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('the anomaly is reached, revealed and reported', async () => {
+  const { context, page, errors } = await open(PHONE);
+  await ready(page);
+  await page.click('#btn-start');
+  await page.evaluate(() => window.__game.debug.scene('anomaly'));
+  await page.waitForFunction(() => window.__game.anomalyRevealed === true, null, { timeout: 60000 });
+  await page.waitForSelector('#report[data-open]', { timeout: 60000 });
+  await page.click('#btn-report-close');
+  await page.waitForFunction(() => window.__game.state === 'playing');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('a missing asset ends in a readable notice, not a blank screen', { skip: !!process.env.BASE_URL }, async () => {
+  const context = await browser.newContext({ viewport: PHONE });
+  const page = await context.newPage();
+  await page.route('**/stone_basecolor.png', (r) => r.abort());
+  await page.goto(base);
+  await page.waitForSelector('#error:not([hidden])', { timeout: 30000 });
+  assert.match(await page.textContent('#error-title'), /could not start/i);
+  assert.equal(await page.isVisible('#error-retry'), true);
+  await context.close();
+});

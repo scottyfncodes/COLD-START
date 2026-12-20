@@ -1,0 +1,124 @@
+// The operation's voice: the objective line, radio traffic from the Bureau and the surface, and
+// the things that are not rock. Deadpan, short, and never more than one message per beat.
+
+import { WORLD, TOOLS } from './config.js';
+import { CATALOGUE, missing, RESOURCE_NAMES } from './economy.js';
+import { globalTemp, stageOf } from './climate.js';
+
+export const DIRECTOR = 'Director Halvorsen, B.P.M.';
+export const BROADCAST = 'Surface broadcast';
+
+export const CURIOS = [
+  { name: 'A boot', text: 'Left foot. Size 9. Seven metres down. The Bureau has opened a file.', pay: 40 },
+  { name: 'An ammonite', text: 'Has been waiting 180 million years for something to happen. Today something did.', pay: 60 },
+  { name: 'A shovel', text: 'Standard issue, older pattern. Somebody has been assigned this before. Records has no comment.', pay: 90 },
+  { name: 'A filing cabinet', text: 'Locked. Sixty metres into shale. The tab on the drawer reads RETURNS.', pay: 140 },
+  { name: 'A rivet', text: 'Brass, the size of a dinner plate, and warm. It is not from anything of ours.', pay: 200 },
+];
+
+function costLine(state, id) {
+  const item = CATALOGUE.find((c) => c.id === id);
+  const lack = missing(state, item);
+  const parts = Object.entries(item.cost).map(([k, need]) => {
+    const have = need - (lack[k] || 0);
+    return k === 'funding' ? `§${need}` : `${RESOURCE_NAMES[k].toLowerCase()} ${have}/${need}`;
+  });
+  return parts.join(' · ');
+}
+
+// What the HUD's NEXT line says: always the one thing that moves the dig forward.
+export function objective(state) {
+  const s = state;
+  if (s.built.tap) return { title: 'Phase One complete', detail: 'The camp is warm. The planet is not. Phase Two is pending funding.' };
+  if (s.flags.anomaly) return { title: 'Build the thermal tap', detail: costLine(s, 'tap') };
+  if (s.flags.drained || (s.maxDepth > WORLD.aquifer[1] + 1)) return { title: 'Keep digging', detail: 'The rock is getting warm. Nobody upstairs expected that.' };
+  if (s.built.pump) return { title: 'Pump running', detail: 'The aquifer is draining. Dig through when it is dry.' };
+  if (s.flags.hitWater) return { title: 'Build the dewatering pump', detail: costLine(s, 'pump') };
+  if (s.tool >= 2) return { title: 'Keep digging', detail: s.built.lift ? 'Below the shelf: shale, copper, loose boulders.' : `Bucket line: ${costLine(s, 'lift')}` };
+  if (s.flags.hitGranite) {
+    if (!s.built.furnace) return { title: 'Build Furnace No. 1', detail: `Granite needs the drill, the drill needs steel. ${costLine(s, 'furnace')}` };
+    return { title: 'Requisition the pneumatic drill', detail: costLine(s, 'drill') };
+  }
+  if (s.tool >= 1) {
+    if (!s.built.furnace) return { title: 'Build Furnace No. 1', detail: `Bring up iron ore and coal. ${costLine(s, 'furnace')}` };
+    return { title: 'Keep digging', detail: 'Smelt steel as you go. Something harder is down there.' };
+  }
+  if (s.flags.hitRock) return { title: 'Requisition a pickaxe', detail: `The shovel is not rated for rock. Hoist to the surface. ${costLine(s, 'pickaxe')}` };
+  if (s.maxDepth < 2) return { title: 'Dig', detail: 'Down. The core is 6,371 km that way.' };
+  return { title: 'Keep digging', detail: 'Funding is paid per metre, and per piece of ore brought up.' };
+}
+
+// Story beats: each fires once, when its condition first holds.
+const BEATS = [
+  { id: 'start', when: () => true, from: DIRECTOR,
+    text: 'Welcome to Project COLD START. Your assignment is the centre of the Earth. Your equipment is a shovel. Questions go on Form 3.' },
+  { id: 'd5', when: (s) => s.maxDepth >= 5, from: DIRECTOR,
+    text: 'Five metres. At this rate you arrive in roughly 1,400 years. The Bureau is encouraged.' },
+  { id: 'rock', when: (s) => s.flags.hitRock && s.tool === 0, from: DIRECTOR,
+    text: 'That is rock. The shovel is rated for soil. Come up: there is a pickaxe in the catalogue and a form to go with it.' },
+  { id: 'pick', when: (s) => s.tool >= 1, from: DIRECTOR,
+    text: 'Pickaxe issued. If you find iron or coal, bring it up. We are told a furnace can do something with it.' },
+  { id: 'furnace', when: (s) => s.built.furnace, from: DIRECTOR,
+    text: 'Furnace No. 1 is lit. It will smelt whatever you bring it, unattended. This is the first thing here that works without you.' },
+  { id: 'd30', when: (s) => s.maxDepth >= 30, from: DIRECTOR,
+    text: 'Thirty metres. Accounts would like it noted that you are now the deepest item on the balance sheet.' },
+  { id: 'granite', when: (s) => s.flags.hitGranite && s.tool < 2, from: DIRECTOR,
+    text: 'Granite, the full width of the lease. Geology calls it a shelf. Procurement calls it a reason to build the drill. Six steel.' },
+  { id: 'drill', when: (s) => s.tool >= 2, from: DIRECTOR,
+    text: 'Model 7 issued. Hold it against the rock and do not let go. That is the entire manual.' },
+  { id: 'd60', when: (s) => s.maxDepth >= 60, from: DIRECTOR,
+    text: 'Sixty metres. Mind the loose boulders. They fall when you take away what they are sitting on, which is how falling works.' },
+  { id: 'water', when: (s) => s.flags.hitWater && !s.built.pump, from: DIRECTOR,
+    text: 'You have found the water table by standing in it. There is a pump in the catalogue. Copper and steel.' },
+  { id: 'pump', when: (s) => s.built.pump, from: DIRECTOR,
+    text: 'Pump is running. It will drain the aquifer without supervision. Please do not supervise it.' },
+  { id: 'lift', when: (s) => s.built.lift, from: DIRECTOR,
+    text: 'Bucket line commissioned. Ore now leaves the hole without you. You are free to concentrate on the hole.' },
+  { id: 'warm', when: (s) => s.maxDepth >= WORLD.warmRow + 4, from: DIRECTOR,
+    text: 'The rock at your depth is warmer than the model allows. The model has been asked to explain itself.' },
+  { id: 'd105', when: (s) => s.maxDepth >= 105, from: DIRECTOR,
+    text: 'Instruments say there is something regular below you. Rock is not regular. Proceed.' },
+  { id: 'anomaly', when: (s) => s.flags.anomaly, from: DIRECTOR,
+    text: 'Stop digging. Do not touch it. ...What does the plate say?' },
+  { id: 'tap', when: (s) => s.built.tap, from: BROADCAST,
+    text: 'Unconfirmed reports of a warm building at the COLD START site. A queue has formed. The Bureau asks the public to stop hugging the radiator.' },
+  // The surface, on its own clock
+  { id: 's1', when: (s) => stageOf(globalTemp(s)) >= 1, from: BROADCAST,
+    text: 'First hard frost recorded at every station at once. Gardeners are advised to lower their expectations.' },
+  { id: 's2', when: (s) => stageOf(globalTemp(s)) >= 2, from: BROADCAST,
+    text: 'The harbour is icing from the shore outward. The ferry will run until it cannot.' },
+  { id: 's3', when: (s) => stageOf(globalTemp(s)) >= 3, from: BROADCAST,
+    text: 'The sea has frozen over. Skating is permitted. Morale is not improved by skating.' },
+  { id: 's4', when: (s) => stageOf(globalTemp(s)) >= 4, from: BROADCAST,
+    text: 'Schools closed until further notice. The notice is the temperature. If you are the person in the hole: please hurry.' },
+];
+
+// Returns the beats that just became true, marks them told and appends them to the log.
+export function advanceStory(state) {
+  const fired = [];
+  for (const beat of BEATS) {
+    if (state.told[beat.id] || !beat.when(state)) continue;
+    state.told[beat.id] = true;
+    const entry = { from: beat.from, text: beat.text, at: state.clock, kind: 'radio' };
+    state.log.push(entry);
+    fired.push(entry);
+  }
+  if (state.log.length > 60) state.log.splice(0, state.log.length - 60);
+  return fired;
+}
+
+export function recordCurio(state, n) {
+  const c = CURIOS[n];
+  if (!c) return null;
+  state.funding += c.pay;
+  const entry = { from: `Found: ${c.name}`, text: `${c.text} Finder's fee: §${c.pay}.`, at: state.clock, kind: 'find' };
+  state.log.push(entry);
+  return entry;
+}
+
+// What to say when the tool bounces.
+export function refusal(mat, need, state) {
+  if (need >= 99) return 'That is not rock.';
+  const tool = TOOLS[need];
+  return `${TOOLS[state.tool].name} will not dig this. Needs: ${tool.name.toLowerCase()}.`;
+}

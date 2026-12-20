@@ -1,0 +1,226 @@
+// Boot, the frame loop, saving, and the wiring between the simulation and everything that shows it.
+
+import { WORLD, SAVE_KEY } from './game/config.js';
+import { M } from './game/materials.js';
+import { newState, serialize, deserialize } from './game/state.js';
+import { createSim } from './game/sim.js';
+import { buy } from './game/economy.js';
+import { advanceStory, recordCurio } from './game/story.js';
+import { globalTemp, freeze01 } from './game/climate.js';
+import { loadAssets } from './render/assets.js';
+import { createView } from './render/view.js';
+import { createInput } from './input/input.js';
+import { createAudio } from './audio/audio.js';
+import { createUi } from './ui/ui.js';
+
+const SETTINGS_KEY = 'cold-start.settings.v1';
+const STEP = 1 / 60;
+const AUTOSAVE_S = 8;
+const $ = (id) => document.getElementById(id);
+
+function fail(title, text) {
+  for (const id of ['loading', 'title', 'hud']) $(id).hidden = true;
+  $('error-title').textContent = title;
+  $('error-text').textContent = text;
+  $('error').hidden = false;
+  $('error-retry').addEventListener('click', () => location.reload(), { once: true });
+}
+
+function readStore(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function writeStore(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } }
+
+function loadSettings() {
+  const out = { sound: true, music: true };
+  try {
+    const raw = JSON.parse(readStore(SETTINGS_KEY) || '{}');
+    if (raw.sound === false) out.sound = false;
+    if (raw.music === false) out.music = false;
+  } catch { /* defaults */ }
+  return out;
+}
+
+function webglAvailable() {
+  try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
+}
+
+async function boot() {
+  if (!webglAvailable()) {
+    fail('This device cannot draw the dig', 'COLD START needs WebGL, which this browser has switched off or does not support. Try a current version of Safari, Chrome or Firefox.');
+    return;
+  }
+  const bar = $('loading-bar');
+  const assets = await loadAssets((p) => { bar.style.width = `${Math.round(p * 100)}%`; });
+
+  const saved = deserialize(readStore(SAVE_KEY) || '');
+  const state = saved || newState();
+  const settings = loadSettings();
+  const canvas = $('view');
+  const sim = createSim(state);
+  const view = createView(canvas, assets, sim);
+  const input = createInput(canvas, $('stick'));
+  const audio = createAudio(settings);
+  const { rt } = sim;
+
+  let paused = false, saveT = 0, storyT = 0, saveWarned = false;
+  let forced = null;                         // debug scenes can hold a direction for the digger
+
+  function save(final = false) {
+    if (rt.mode === 'title' && !final) return;
+    if (final) sim.flushLift();
+    if (!writeStore(SAVE_KEY, serialize(state)) && !saveWarned) {
+      saveWarned = true;
+      ui.hint('This browser is not letting the dig be saved.', 6);
+    }
+  }
+  const hasProgress = () => state.clock > 0;
+
+  function tellStory() {
+    for (const entry of advanceStory(state)) ui.say(entry);
+  }
+
+  function start() {
+    audio.unlock();
+    sim.begin();
+    if (state.flags.anomaly && !state.flags.reportSeen) { rt.mode = 'reveal'; rt.revealT = 8; rt.anomalyRevealed = true; }
+    view.markDirty();
+    tellStory();
+  }
+
+  const actions = {
+    start() { audio.ui(); start(); },
+    newDig() {
+      Object.assign(state, newState());
+      sim.reset(); ui.reset(); view.markDirty();
+      audio.ui(); start(); save();
+    },
+    quit() { save(true); input.clear(); rt.mode = 'title'; ui.title(hasProgress()); },
+    hoist() { input.pressHoist(); },
+    charge() { input.pressCharge(); },
+    descend() { audio.ui(); sim.descend(); save(); },
+    closeReport() { audio.ui(); sim.closeReport(); save(); },
+    buy(id) {
+      if (!buy(state, id)) return;
+      audio.onEvents([{ type: 'bought' }]);
+      tellStory(); save();
+    },
+    pause(on) { paused = on; if (on) { input.clear(); save(); } },
+    setSetting(key, on) {
+      settings[key] = on;
+      if (key === 'sound') audio.setSound(on);
+      writeStore(SETTINGS_KEY, JSON.stringify(settings));
+    },
+    sound(kind) { if (kind === 'ui') audio.ui(); else audio.onEvents([{ type: kind }]); },
+  };
+  const ui = createUi({ sim, view, settings, actions });
+
+  function handle(events) {
+    if (!events.length) return;
+    for (const e of events) {
+      if (e.type === 'curio') { const entry = recordCurio(state, e.n); if (entry) ui.say(entry); }
+      else if (e.type === 'smelted') e.audible = rt.mode === 'camp';
+      else if (e.type === 'camp' || e.type === 'anomaly' || e.type === 'drained') saveT = AUTOSAVE_S;
+    }
+    view.onEvents(events); audio.onEvents(events); ui.onEvents(events);
+    tellStory();
+  }
+
+  let last = performance.now(), acc = 0, raf = 0;
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (!paused) {
+      acc += dt;
+      const events = [];
+      while (acc >= STEP) {
+        const inp = input.read(now);
+        if (forced) { inp.dx = forced.dx; inp.dy = forced.dy; }
+        for (const e of sim.update(STEP, inp)) events.push(e);
+        acc -= STEP;
+      }
+      handle(events);
+      if (rt.mode !== 'title') {
+        storyT += dt; if (storyT > 1) { storyT = 0; tellStory(); }      // the surface runs on its own clock
+        saveT += dt; if (saveT >= AUTOSAVE_S) { saveT = 0; save(); }
+      }
+    }
+    view.render(paused ? 0 : dt);
+    ui.update(dt);
+    const depth01 = Math.max(0, Math.min(1, (rt.py + 1) / 6));
+    audio.mix(depth01, freeze01(globalTemp(state)), rt.mode);
+  }
+
+  // Away from the tab: stop drawing, stop the clock, keep the save current.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { cancelAnimationFrame(raf); raf = 0; save(true); audio.suspend(); input.clear(); }
+    else if (!raf) { last = performance.now(); acc = 0; audio.resume(); raf = requestAnimationFrame(frame); }
+  });
+  window.addEventListener('pagehide', () => save(true));
+  window.addEventListener('resize', () => view.resize());
+  window.addEventListener('orientationchange', () => view.resize());
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault(); save(true);
+    fail('The picture was lost', 'The browser took the graphics away, usually to save memory. Your dig is saved.');
+  });
+  canvas.addEventListener('pointerdown', () => audio.unlock(), { passive: true });
+
+  // ---- test and capture hooks: read-only facts, plus staged scenes ----
+  const idx = (x, y) => y * WORLD.width + x;
+  function stage(depth, setup) {
+    Object.assign(state, newState(7));
+    for (let y = 0; y <= depth; y++) state.cells[idx(WORLD.shaftX, y)] = M.AIR;
+    for (let y = Math.max(0, depth - 8); y <= Math.min(WORLD.rows - 1, depth + 5); y++) for (let x = 0; x < WORLD.width; x++) state.seen[idx(x, y)] = 1;
+    for (let y = 0; y <= depth; y++) for (let x = WORLD.shaftX - 1; x <= WORLD.shaftX + 1; x++) state.seen[idx(x, y)] = 1;
+    state.player = { x: WORLD.shaftX, y: depth };
+    state.maxDepth = depth + 1;
+    state.flags.firstHoist = true;
+    setup?.();
+    advanceStory(state); state.log.length = 0;      // those conversations have already happened
+    forced = null; paused = false;
+    ui.closeMenu(); sim.reset(); ui.reset(); sim.begin(); view.markDirty(); view.snapCamera();
+  }
+  const deep = () => {
+    state.tool = 2; state.packTier = 2; state.lampTier = 2;
+    Object.assign(state.built, { furnace: true, pump: true, lift: true });
+    Object.assign(state.flags, { hitRock: true, hitGranite: true, hitWater: true, drained: true });
+    state.funding = 640; state.clock = 1200;
+    Object.assign(state.stores, { steel: 7, copperBar: 5, coal: 4 });
+  };
+  const scenes = {
+    dig() {
+      stage(21, () => { state.tool = 1; state.packTier = 1; state.lampTier = 1; state.funding = 240; state.clock = 300; state.flags.hitRock = true; state.pack.iron = 2; state.pack.coal = 1; });
+    },
+    camp() {
+      stage(-1, () => { state.tool = 1; state.funding = 310; state.clock = 420; state.maxDepth = 18; state.flags.hitRock = true; Object.assign(state.stores, { iron: 5, coal: 3 }); });
+      sim.openCamp();
+    },
+    anomaly() { stage(WORLD.anomalyRow - 1, deep); forced = { dx: 0, dy: 1 }; },
+    boulder() {
+      stage(30, () => { state.tool = 1; state.lampTier = 1; state.clock = 500; state.pack.iron = 3; });
+      state.cells[idx(WORLD.shaftX, 26)] = M.BOULDER;
+      rt.boulders.push({ x: WORLD.shaftX, y: 26, t: 0.5, falling: false, vy: 0 });
+    },
+    report() {
+      stage(WORLD.anomalyRow - 1, deep);
+      state.flags.anomaly = true; rt.mode = 'reveal'; rt.revealT = 8; rt.anomalyRevealed = true;
+    },
+  };
+  window.__game = {
+    get state() { return rt.mode; },
+    get depth() { return Math.max(0, rt.cy + 1); },
+    get blocksDug() { return state.stats.blocks; },
+    get funding() { return state.funding; },
+    get anomalyRevealed() { return rt.anomalyRevealed; },
+    debug: { scene(name) { if (!scenes[name]) throw new Error(`no scene ${name}`); scenes[name](); return true; } },
+  };
+
+  view.resize();
+  view.snapCamera();
+  ui.title(hasProgress() && !!saved);
+  raf = requestAnimationFrame(frame);
+}
+
+boot().catch((err) => {
+  console.error(err);
+  fail('The dig could not start', 'Something needed to draw the planet did not arrive. Check your connection and try again.');
+});
