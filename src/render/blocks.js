@@ -24,6 +24,12 @@ function perCellUv(material) {
         #ifdef USE_MAP
           vMapUv = vMapUv * 0.5 + cellOffset;
         #endif
+        #ifdef USE_ROUGHNESSMAP
+          vRoughnessMapUv = vRoughnessMapUv * 0.5 + cellOffset;
+        #endif
+        #ifdef USE_AOMAP
+          vAoMapUv = vAoMapUv * 0.5 + cellOffset;
+        #endif
         #ifdef USE_NORMALMAP
           vNormalMapUv = vNormalMapUv * 0.5 + cellOffset;
         #endif
@@ -51,10 +57,10 @@ export function createBlocks(scene, assets, state) {
   const box = new RoundedBoxGeometry(1, 1, 1, 2, 0.07);
   const MAX = 900;
 
-  const rockMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.stoneColor, normalMap: assets.stoneNormal, roughness: 0.92, metalness: 0 }));
+  const rockMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.stoneColor, normalMap: assets.stoneNormal, roughnessMap: assets.stoneOrm, aoMap: assets.stoneOrm, roughness: 1, metalness: 0 }));
   rockMat.color.setScalar(2.0);
   rockMat.normalScale.set(0.9, 0.9);
-  const softMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.sandColor, normalMap: assets.sandNormal, roughness: 1, metalness: 0 }));
+  const softMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.sandColor, normalMap: assets.sandNormal, roughnessMap: assets.sandOrm, aoMap: assets.sandOrm, roughness: 1, metalness: 0 }));
   softMat.color.setScalar(1.35);
   softMat.normalScale.set(0.6, 0.6);
   const darkMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.stoneColor, roughness: 1, metalness: 0 }));

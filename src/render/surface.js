@@ -47,20 +47,22 @@ function skyDome(tex) {
 }
 
 function seaMaterial(assets, fog) {
+  const sea = { tile_size_m: 48, fps: 4, frames: 32, ...(assets.oceanInfo || {}) };      // from the ocean's own manifest
   return new THREE.ShaderMaterial({
     uniforms: {
+      uTile: { value: sea.tile_size_m }, uFps: { value: sea.fps }, uFrames: { value: sea.frames },
       uNormals: { value: assets.oceanNormals }, uFloes: { value: assets.oceanFoam },
       uTime: { value: 0 }, uFreeze: { value: 0 }, uSun: { value: SUN_DIR },
       uFogColor: { value: fog.color }, uFogNear: { value: 60 }, uFogFar: { value: 520 }, uSunColor: { value: new THREE.Color() },
     },
     vertexShader: `varying vec3 vWorld; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
-      uniform sampler2D uNormals, uFloes; uniform float uTime, uFreeze, uFogNear, uFogFar; uniform vec3 uSun, uFogColor, uSunColor;
+      uniform sampler2D uNormals, uFloes; uniform float uTime, uFreeze, uFogNear, uFogFar, uTile, uFps, uFrames; uniform vec3 uSun, uFogColor, uSunColor;
       varying vec3 vWorld;
       vec3 frameAt(sampler2D t, vec2 uv, float f){ float col = mod(f, 6.0), row = floor(f / 6.0); return texture2D(t, (fract(uv) * 0.96 + 0.02 + vec2(col, 5.0 - row)) / 6.0).rgb; }
       void main(){
-        vec2 uv = vWorld.xz / 48.0;
-        float f = uTime * 4.0; float f0 = mod(floor(f), 32.0), f1 = mod(f0 + 1.0, 32.0);
+        vec2 uv = vWorld.xz / uTile;
+        float f = uTime * uFps; float f0 = mod(floor(f), uFrames), f1 = mod(f0 + 1.0, uFrames);
         vec3 n = mix(frameAt(uNormals, uv, f0), frameAt(uNormals, uv, f1), fract(f)) * 2.0 - 1.0;
         n = normalize(vec3(n.x, n.z * 0.6, n.y));
         vec3 view = normalize(cameraPosition - vWorld);

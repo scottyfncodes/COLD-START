@@ -25,6 +25,8 @@ export function createView(canvas, assets, sim) {
   scene.background = new THREE.Color('#05070a');
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 1400);
 
+  if (assets.skyCube) { scene.environment = assets.skyCube; scene.environmentIntensity = 0.35; }
+
   const fx = createFx(scene);
   const surface = createSurface(scene, assets, fx);
   const blocks = createBlocks(scene, assets, state);
@@ -39,7 +41,8 @@ export function createView(canvas, assets, sim) {
   scene.add(flash);
 
   // the discharge where the tool meets the thing that is not rock: a 6 x 6 flipbook, 32 frames
-  const energyTex = assets.energy.clone(); energyTex.needsUpdate = true; energyTex.repeat.set(1 / 6, 1 / 6);
+  const energyTex = assets.energy.clone(); energyTex.needsUpdate = true; const EN = { cols: 6, rows: 6, frames: 32, fps: 24, ...(assets.energyInfo || {}) };
+  energyTex.repeat.set(1 / EN.cols, 1 / EN.rows);
   const energy = new THREE.Sprite(new THREE.SpriteMaterial({ map: energyTex, color: '#ffcf9a', blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true, opacity: 0 }));
   energy.visible = false; energy.renderOrder = 5;
   scene.add(energy);
@@ -206,8 +209,8 @@ export function createView(canvas, assets, sim) {
 
       if (energyT >= 0) {
         energyT += dt;
-        const life = 3.2, frame = Math.floor(energyT * 24) % 32;
-        energyTex.offset.set((frame % 6) / 6, 1 - (Math.floor(frame / 6) + 1) / 6);
+        const life = 3.2, frame = Math.floor(energyT * EN.fps) % EN.frames;
+        energyTex.offset.set((frame % EN.cols) / EN.cols, 1 - (Math.floor(frame / EN.cols) + 1) / EN.rows);
         energy.material.opacity = Math.min(1, energyT * 6) * Math.max(0, 1 - energyT / life);
         energy.scale.setScalar(3.2 + energyT * 1.6);
         energy.visible = true;
