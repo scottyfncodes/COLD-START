@@ -310,11 +310,25 @@ export function createSurface(scene, assets, fx) {
   flakes.frustumCulled = false;
   group.add(flakes);
 
+  // The low sun the snow crosses: a pale disc and its haze, just above the sea.
+  const sunTex = softDot();
+  const sunDisc = (size, opacity) => {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, color: '#fff1dc', transparent: true, opacity, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    m.position.set(-62, 10, -400); m.scale.setScalar(size); m.renderOrder = -1;
+    group.add(m); return m;
+  };
+  const sunHaze = sunDisc(150, 0.42), sunCore = sunDisc(40, 1);
+
   const tmp = new THREE.Color();
   let smokeT = 0, wheelSpin = 0;
 
   return {
     group, sun, hemi, sunDir: SUN_DIR,
+    // keep the disc clear of the title block, which sits left on a phone and a desktop alike
+    placeSun(portrait) {
+      for (const m of [sunCore, sunHaze]) m.position.set(portrait ? 80 : -62, portrait ? 1 : 10, -400);
+      sunHaze.scale.setScalar(portrait ? 80 : 150);
+    },
     // freeze 0..1, state for what is built, depth01: 0 at the surface, 1 well underground
     update(dt, time, freeze, state, sim, depth01) {
       const built = state.built;
@@ -330,6 +344,8 @@ export function createSurface(scene, assets, fx) {
       sun.intensity = (2.3 - freeze * 1.3) * (1 - depth01);
       hemi.intensity = (1.25 - freeze * 0.45) * (1 - depth01 * 0.86);
       if (!visible) return;
+      sunCore.material.color.copy(sun.color); sunHaze.material.color.copy(sun.color);
+      sunCore.material.opacity = 1 - freeze * 0.55; sunHaze.material.opacity = 0.42 - freeze * 0.25;
 
       // ground, trees, snow cover
       const warmth = built.tap ? Math.min(1, (state.clock - (state.tapClock ?? state.clock)) / 12) : 0;

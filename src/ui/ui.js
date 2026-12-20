@@ -7,7 +7,7 @@ import { packCount, packCap } from '../game/state.js';
 import { globalTemp, stageOf, STAGE_NAMES, formatTemp } from '../game/climate.js';
 import { visibleItems, canBuy, missing, RESOURCE_NAMES } from '../game/economy.js';
 import { objective, refusal } from '../game/story.js';
-import { ECONOMY } from '../game/config.js';
+import { ECONOMY, CLIMATE } from '../game/config.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -42,7 +42,7 @@ export function createUi({ sim, view, settings, actions }) {
   let shownFunding = state.funding, packSig = '', objSig = '', campSig = '', storesSig = '', logSig = '';
   let tab = 'catalogue', menuOpen = false, confirmNew = 0, introHint = false;
   const radio = { queue: [], t: 0 };
-  let hintT = 0;
+  let hintT = 0, titleT = 0;
 
   // ---- hints and radio ----
   function hint(text, seconds = 2.6) {
@@ -298,7 +298,13 @@ export function createUi({ sim, view, settings, actions }) {
       }
 
       const temp = globalTemp(state);
-      if (mode === 'title') { setText(dom['title-temp'], formatTemp(temp)); return; }
+      if (mode === 'title') {
+        // the reading never holds still, even before anyone picks up the shovel
+        titleT += dt;
+        const c = temp + CLIMATE.per_minute_c * (titleT / 60);
+        setText(dom['title-temp'], `${c < 0 ? '−' : ''}${Math.abs(c).toFixed(3)}°C`);
+        return;
+      }
 
       // readouts
       const row = Math.round(rt.py);
