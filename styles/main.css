@@ -92,6 +92,8 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 .status dt { font-size: var(--t-xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); align-self: center; }
 .status dd { font-family: var(--display); font-weight: 700; font-size: var(--t-lg); letter-spacing: 0.05em; text-transform: uppercase; }
 .credit { font-size: var(--t-xs); color: var(--dim); text-align: center; letter-spacing: 0.04em; }
+.credit a { color: inherit; text-decoration: none; display: inline-block; padding: var(--s-1) var(--s-2); }
+.credit a:hover { text-decoration: underline; }
 .title[data-ready] .title-head { animation: rise 700ms 80ms both cubic-bezier(0.2, 0.7, 0.2, 1); }
 .title[data-ready] .title-foot { animation: rise 700ms 320ms both cubic-bezier(0.2, 0.7, 0.2, 1); }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
