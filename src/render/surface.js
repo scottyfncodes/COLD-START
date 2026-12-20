@@ -47,20 +47,22 @@ function skyDome(tex) {
 }
 
 function seaMaterial(assets, fog) {
+  const sea = { tile_size_m: 48, fps: 4, frames: 32, ...(assets.oceanInfo || {}) };      // from the ocean's own manifest
   return new THREE.ShaderMaterial({
     uniforms: {
+      uTile: { value: sea.tile_size_m }, uFps: { value: sea.fps }, uFrames: { value: sea.frames },
       uNormals: { value: assets.oceanNormals }, uFloes: { value: assets.oceanFoam },
       uTime: { value: 0 }, uFreeze: { value: 0 }, uSun: { value: SUN_DIR },
       uFogColor: { value: fog.color }, uFogNear: { value: 60 }, uFogFar: { value: 520 }, uSunColor: { value: new THREE.Color() },
     },
     vertexShader: `varying vec3 vWorld; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
-      uniform sampler2D uNormals, uFloes; uniform float uTime, uFreeze, uFogNear, uFogFar; uniform vec3 uSun, uFogColor, uSunColor;
+      uniform sampler2D uNormals, uFloes; uniform float uTime, uFreeze, uFogNear, uFogFar, uTile, uFps, uFrames; uniform vec3 uSun, uFogColor, uSunColor;
       varying vec3 vWorld;
       vec3 frameAt(sampler2D t, vec2 uv, float f){ float col = mod(f, 6.0), row = floor(f / 6.0); return texture2D(t, (fract(uv) * 0.96 + 0.02 + vec2(col, 5.0 - row)) / 6.0).rgb; }
       void main(){
-        vec2 uv = vWorld.xz / 48.0;
-        float f = uTime * 4.0; float f0 = mod(floor(f), 32.0), f1 = mod(f0 + 1.0, 32.0);
+        vec2 uv = vWorld.xz / uTile;
+        float f = uTime * uFps; float f0 = mod(floor(f), uFrames), f1 = mod(f0 + 1.0, uFrames);
         vec3 n = mix(frameAt(uNormals, uv, f0), frameAt(uNormals, uv, f1), fract(f)) * 2.0 - 1.0;
         n = normalize(vec3(n.x, n.z * 0.6, n.y));
         vec3 view = normalize(cameraPosition - vWorld);
@@ -126,12 +128,13 @@ export function createSurface(scene, assets, fx) {
   // Ground: behind the cut, and the two shoulders either side of the lease.
   const groundMat = new THREE.MeshStandardMaterial({ color: '#7c8064', roughness: 1, normalMap: assets.sandNormal });
   groundMat.normalMap.repeat.set(1, 1);
+  groundMat.normalScale.set(0.18, 0.18);
   const groundUv = (geo, sx, sz) => { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * sx, uv.getY(i) * sz); return geo; };
-  const backGround = new THREE.Mesh(groundUv(new THREE.PlaneGeometry(700, 40), 120, 8), groundMat);
+  const backGround = new THREE.Mesh(groundUv(new THREE.PlaneGeometry(700, 40), 35, 2), groundMat);
   backGround.rotation.x = -Math.PI / 2; backGround.position.set(0, 0, -20.5);
   group.add(backGround);
   for (const dir of [-1, 1]) {
-    const shoulder = new THREE.Mesh(groundUv(new THREE.PlaneGeometry(345, 1), 60, 0.25), groundMat);
+    const shoulder = new THREE.Mesh(groundUv(new THREE.PlaneGeometry(345, 1), 17, 0.05), groundMat);
     shoulder.rotation.x = -Math.PI / 2; shoulder.position.set(dir * (W / 2 + 172.5), 0, 0);
     group.add(shoulder);
   }
@@ -299,20 +302,38 @@ export function createSurface(scene, assets, fx) {
   tap.visible = false;
   group.add(tap);
 
-  // Snow.
-  const FLAKES = 900;
-  const flakePos = new Float32Array(FLAKES * 3);
-  for (let i = 0; i < FLAKES; i++) { flakePos[i * 3] = (Math.random() - 0.5) * 44; flakePos[i * 3 + 1] = Math.random() * 22 - 2; flakePos[i * 3 + 2] = -Math.random() * 30 + 6; }
-  const flakeGeo = new THREE.BufferGeometry(); flakeGeo.setAttribute('position', new THREE.BufferAttribute(flakePos, 3));
-  const flakes = new THREE.Points(flakeGeo, new THREE.PointsMaterial({ map: softDot(), color: '#ffffff', size: 0.16, transparent: true, opacity: 0.8, depthWrite: false, fog: false }));
-  flakes.frustumCulled = false;
-  group.add(flakes);
+  // Snow: a far field over the camp and a few large near flakes that cross the lens.
+  const dot = softDot();
+  const snowLayer = (count, size, zNear, zFar) => {
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) { pos[i * 3] = (Math.random() - 0.5) * 44; pos[i * 3 + 1] = Math.random() * 22 - 2; pos[i * 3 + 2] = zFar + Math.random() * (zNear - zFar); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const points = new THREE.Points(geo, new THREE.PointsMaterial({ map: dot, color: '#ffffff', size, transparent: true, opacity: 0.8, depthWrite: false, fog: false }));
+    points.frustumCulled = false;
+    group.add(points);
+    return { points, pos, count };
+  };
+  const snowLayers = [snowLayer(900, 0.24, 6, -24), snowLayer(260, 0.34, 27, 12)];
+
+  // The low sun the snow crosses: a pale disc and its haze, just above the sea.
+  const sunTex = dot;
+  const sunDisc = (size, opacity) => {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, color: '#fff1dc', transparent: true, opacity, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    m.position.set(-62, 10, -400); m.scale.setScalar(size); m.renderOrder = -1;
+    group.add(m); return m;
+  };
+  const sunHaze = sunDisc(150, 0.42), sunCore = sunDisc(40, 1);
 
   const tmp = new THREE.Color();
   let smokeT = 0, wheelSpin = 0;
 
   return {
     group, sun, hemi, sunDir: SUN_DIR,
+    // keep the disc clear of the title block, which sits left on a phone and a desktop alike
+    placeSun(portrait) {
+      for (const m of [sunCore, sunHaze]) m.position.set(portrait ? 88 : -62, portrait ? 1 : 10, -400);
+      sunHaze.scale.setScalar(portrait ? 80 : 150);
+    },
     // freeze 0..1, state for what is built, depth01: 0 at the surface, 1 well underground
     update(dt, time, freeze, state, sim, depth01) {
       const built = state.built;
@@ -328,6 +349,8 @@ export function createSurface(scene, assets, fx) {
       sun.intensity = (2.3 - freeze * 1.3) * (1 - depth01);
       hemi.intensity = (1.25 - freeze * 0.45) * (1 - depth01 * 0.86);
       if (!visible) return;
+      sunCore.material.color.copy(sun.color); sunHaze.material.color.copy(sun.color);
+      sunCore.material.opacity = 1 - freeze * 0.55; sunHaze.material.opacity = 0.42 - freeze * 0.25;
 
       // ground, trees, snow cover
       const warmth = built.tap ? Math.min(1, (state.clock - (state.tapClock ?? state.clock)) / 12) : 0;
@@ -355,17 +378,20 @@ export function createSurface(scene, assets, fx) {
       for (const s of swells) s.scale.y = 0.5 * Math.max(0.02, 1 - freeze * 1.4);
 
       // snow fall thickens with the freeze
-      const density = 0.18 + freeze * 0.82;
-      flakes.material.opacity = 0.35 + density * 0.55;
-      flakes.geometry.setDrawRange(0, Math.floor(FLAKES * density));
+      const density = 0.42 + freeze * 0.58;
       const fall = 1.6 + freeze * 2.6, wind = 1.0 + freeze * 5.5;
-      for (let i = 0; i < FLAKES; i++) {
-        flakePos[i * 3] += (wind + Math.sin(time + i) * 0.6) * dt;
-        flakePos[i * 3 + 1] -= (fall + (i % 5) * 0.25) * dt;
-        if (flakePos[i * 3 + 1] < -0.5) flakePos[i * 3 + 1] += 22;
-        if (flakePos[i * 3] > 22) flakePos[i * 3] -= 44;
-      }
-      flakes.geometry.attributes.position.needsUpdate = true;
+      snowLayers.forEach(({ points, pos, count }, layer) => {
+        points.material.opacity = Math.min(1, 0.45 + density * 0.5 + (layer ? 0.25 : 0));
+        points.geometry.setDrawRange(0, Math.floor(count * density));
+        const gust = layer ? 2.2 : 1;                       // near flakes cross the frame faster
+        for (let i = 0; i < count; i++) {
+          pos[i * 3] += (wind * gust + Math.sin(time + i) * 0.6) * dt;
+          pos[i * 3 + 1] -= (fall + (i % 5) * 0.25) * gust * dt;
+          if (pos[i * 3 + 1] < -0.5) pos[i * 3 + 1] += 22;
+          if (pos[i * 3] > 22) pos[i * 3] -= 44;
+        }
+        points.geometry.attributes.position.needsUpdate = true;
+      });
 
       // machines
       furnace.visible = built.furnace; pump.visible = built.pump; hopper.visible = built.lift; tap.visible = built.tap;

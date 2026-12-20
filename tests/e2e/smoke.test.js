@@ -98,6 +98,31 @@ test('the camp sells things, and the dig carries on afterwards', async () => {
   await context.close();
 });
 
+test('after Phase One the camp fills purchase orders and files a service record', async () => {
+  const { context, page, errors } = await open(PHONE, { touch: true });
+  await ready(page);
+  await page.click('#btn-start');
+  await page.evaluate(() => window.__game.debug.scene('works'));
+  await page.waitForSelector('#camp[data-open]');
+  const before = (await game(page)).funding;
+  await page.click('#catalogue .item.order.ready .btn');
+  await page.waitForFunction((f) => window.__game.funding > f, before);
+  await page.click('#tab-record');
+  await page.waitForSelector('#record .citation.earned');
+  const record = JSON.parse(await page.evaluate(() => localStorage.getItem('cold-start.career.v1')));
+  assert.equal(record.leases, 1);
+  assert.equal(record.earned.phase1, true);
+  // every control in the sheet is a full-size touch target, and nothing is set smaller than 12 px
+  const small = await page.evaluate(() => [...document.querySelectorAll('#camp button')]
+    .filter((b) => b.offsetParent && (b.offsetWidth < 44 || b.offsetHeight < 44)).map((b) => b.id || b.textContent));
+  assert.deepEqual(small, []);
+  const tiny = await page.evaluate(() => [...document.querySelectorAll('#camp *, #hud *')]
+    .filter((n) => n.offsetParent && n.childElementCount === 0 && n.textContent.trim() && parseFloat(getComputedStyle(n).fontSize) < 12).map((n) => n.textContent));
+  assert.deepEqual(tiny, []);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('the anomaly is reached, revealed and reported', async () => {
   const { context, page, errors } = await open(PHONE);
   await ready(page);

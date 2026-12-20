@@ -16,16 +16,24 @@ export const wy = (row) => -(row + 0.5);
 const tint = MATERIALS.map((m) => new THREE.Color(m.color || '#000000'));
 const _m = new THREE.Matrix4(), _c = new THREE.Color(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1);
 
-function perCellUv(material) {
+// scale: how much of the tile one 1 m cell shows (sand is fine-rippled, so soil shows less of it and reads as strata)
+function perCellUv(material, scale = 0.5) {
+  const k = scale.toFixed(3);
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
       #ifdef USE_INSTANCING
         vec2 cellOffset = fract(instanceMatrix[3].xy * vec2(0.37, 0.53));
         #ifdef USE_MAP
-          vMapUv = vMapUv * 0.5 + cellOffset;
+          vMapUv = vMapUv * ${k} + cellOffset;
+        #endif
+        #ifdef USE_ROUGHNESSMAP
+          vRoughnessMapUv = vRoughnessMapUv * ${k} + cellOffset;
+        #endif
+        #ifdef USE_AOMAP
+          vAoMapUv = vAoMapUv * ${k} + cellOffset;
         #endif
         #ifdef USE_NORMALMAP
-          vNormalMapUv = vNormalMapUv * 0.5 + cellOffset;
+          vNormalMapUv = vNormalMapUv * ${k} + cellOffset;
         #endif
       #endif`);
   };
@@ -51,12 +59,13 @@ export function createBlocks(scene, assets, state) {
   const box = new RoundedBoxGeometry(1, 1, 1, 2, 0.07);
   const MAX = 900;
 
-  const rockMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.stoneColor, normalMap: assets.stoneNormal, roughness: 0.92, metalness: 0 }));
+  const rockMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.stoneColor, normalMap: assets.stoneNormal, roughnessMap: assets.stoneOrm, aoMap: assets.stoneOrm, roughness: 1, metalness: 0 }));
   rockMat.color.setScalar(2.0);
   rockMat.normalScale.set(0.9, 0.9);
-  const softMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.sandColor, normalMap: assets.sandNormal, roughness: 1, metalness: 0 }));
+  const softMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.sandColor, normalMap: assets.sandNormal, roughnessMap: assets.sandOrm, aoMap: assets.sandOrm, roughness: 1, metalness: 0 }), 0.14);
   softMat.color.setScalar(1.35);
-  softMat.normalScale.set(0.6, 0.6);
+  softMat.normalScale.set(0.3, 0.3);
+  softMat.aoMapIntensity = 0.25;        // the sand AO is all ripple; at full strength it stripes the soil
   const darkMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.stoneColor, roughness: 1, metalness: 0 }));
   darkMat.color.setScalar(2.0);
   const backMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.stoneColor, roughness: 1, metalness: 0 }));
@@ -110,17 +119,18 @@ export function createBlocks(scene, assets, state) {
   }
   // Depth plates on the left boundary, every ten metres, and the occasional notice.
   const notices = { 5: ['LEASE BOUNDARY', 'DIGGING BEYOND THIS LINE', 'REQUIRES FORM 27-B'], 44: ['YOU ARE HERE.', 'THE CORE IS NOT.'], 77: ['CAUTION', 'GEOLOGY'] };
+  const depthPlates = [], noticePlates = [];
   for (let row = 10; row < WORLD.anomalyRow; row += 10) {
     const tex = signTexture(256, 96, [{ text: `−${row} M`, size: 58 }], { pad: 12, align: 'center' });
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.56), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }));
     plate.position.set(-(W / 2) - 0.95, -row, 0.54);
-    group.add(plate);
+    group.add(plate); depthPlates.push(plate);
   }
   for (const [row, lines] of Object.entries(notices)) {
     const tex = signTexture(384, 192, lines.map((text, i) => ({ text, size: i === 0 ? 46 : 30, color: i === 0 ? '#ff6b1f' : '#eef3f1' })), { pad: 22 });
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.1), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }));
     plate.position.set(W / 2 + 1.35, -Number(row), 0.54);
-    group.add(plate);
+    group.add(plate); noticePlates.push(plate);
   }
 
   // Shaft cable, pump main and thermal riser.
@@ -220,6 +230,16 @@ export function createBlocks(scene, assets, state) {
   return {
     group,
     markDirty() { dirty = true; },
+    // A phone shows the lease edge to edge, so the depth plates move onto the shaft's back wall,
+    // where they turn up as the shaft is sunk past them; the notices outside the lease stay on wide screens.
+    setPortrait(portrait) {
+      for (const p of depthPlates) {
+        p.position.x = portrait ? wx(WORLD.shaftX) : -(W / 2) - 0.95;
+        p.position.z = portrait ? -0.2 : 0.54;          // in front of the hoist cable, behind the digger
+        p.scale.setScalar(portrait ? 0.56 : 1);
+      }
+      for (const p of noticePlates) p.visible = !portrait;
+    },
     setWindow(top, bottom) {
       top = Math.floor(top) - 2; bottom = Math.ceil(bottom) + 2;
       if (top !== rowTop || bottom !== rowBottom) { rowTop = top; rowBottom = bottom; dirty = true; }

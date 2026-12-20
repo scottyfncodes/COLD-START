@@ -4,7 +4,13 @@
 
 import { MATERIALS } from '../game/materials.js';
 
-const FILES = ['hit', 'coin', 'click', 'powerup', 'splash', 'explosion', 'ambience_cave', 'ambience_ocean', 'music'];
+// Each sound by its real path. Older Safari cannot decode Ogg Vorbis, so the same sound sits beside it as AAC.
+const SOUNDS = {
+  hit: 'assets/audio/hit.ogg', coin: 'assets/audio/coin.ogg', click: 'assets/audio/click.ogg',
+  powerup: 'assets/audio/powerup.ogg', splash: 'assets/audio/splash.ogg', explosion: 'assets/audio/explosion.ogg',
+  ambience_cave: 'assets/audio/ambience_cave.ogg', ambience_ocean: 'assets/audio/ambience_ocean.ogg', music: 'assets/audio/music.ogg',
+};
+const FILES = Object.keys(SOUNDS);
 
 export function createAudio(settings) {
   let ctx = null, master = null, sfx = null, musicGain = null, caveGain = null, windGain = null;
@@ -12,7 +18,7 @@ export function createAudio(settings) {
   let loading = null, noise = null, drill = null, drillGain = null, drillUntil = 0, combo = 0, comboAt = 0;
   // older Safari cannot decode Ogg Vorbis: the same sounds are shipped as AAC beside it
   const ogg = typeof Audio !== 'undefined' && new Audio().canPlayType('audio/ogg; codecs="vorbis"') !== '';
-  const urlOf = (name) => (ogg ? `assets/audio/${name}.ogg` : `assets/audio/aac/${name}.m4a`);
+  const urlOf = (name) => (ogg ? SOUNDS[name] : `assets/audio/aac/${name}.m4a`);
 
   function ensure() {
     if (ctx) return true;
@@ -157,6 +163,8 @@ export function createAudio(settings) {
           case 'smelted': if (e.audible) burst({ type: 'bandpass', freq: 2200, q: 5, dur: 0.3, volume: 0.2, tone: 1200, toneDur: 0.3, toneVol: 0.12 }); break;
           case 'incident': play('explosion', { volume: 0.7, rate: 0.6 }); break;
           case 'anomaly': clank(); burst({ freq: 120, dur: 2.5, volume: 0.5, tone: 48, toneDur: 3, toneVol: 0.7, sweep: 0.9 }); break;
+          case 'pulse': burst({ freq: 90, dur: 0.5, volume: 0.25 + e.near * 0.4, tone: 44 - e.near * 8, toneDur: 0.7, toneVol: 0.5 + e.near * 0.4, sweep: 0.6 }); break;
+          case 'closeCall': play('coin', { volume: 0.5, rate: 1.3 }); break;
           case 'bought': play('powerup', { volume: 0.55 }); break;
           case 'radio': burst({ type: 'bandpass', freq: 1800, q: 4, dur: 0.12, volume: 0.12 }); break;
           default: break;

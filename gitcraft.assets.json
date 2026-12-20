@@ -84,6 +84,60 @@
    "sha256": "514151b5ffa89aa2d80f936118c4e4ef1332d58b2306da15fa9ee9456972bd15",
    "task": "vfx.energy"
   },
+  "assets/icons/apple-touch-icon.png": {
+   "format": "png",
+   "role": "icon",
+   "sha256": "22fdfe546dfec11532f372c8c00b61a853534bd212bb55ab9d1941204d0cae62",
+   "task": "icon.derivatives"
+  },
+  "assets/icons/favicon-16.png": {
+   "format": "png",
+   "role": "favicon",
+   "sha256": "b151dfb75887d02366e5095e3528e01f3bedab80a9a968079578228f034c5cb9",
+   "task": "icon.derivatives"
+  },
+  "assets/icons/favicon-32.png": {
+   "format": "png",
+   "role": "favicon",
+   "sha256": "eb9b7681b4e0326534446233fb3ed54a1d3b779bde3948124deade204589ee22",
+   "task": "icon.derivatives"
+  },
+  "assets/icons/favicon.ico": {
+   "format": "ico",
+   "role": "favicon",
+   "sha256": "f57d72d7f8a10ef7882aeb78e929d62ff572afecae51ba1c7851383ec44ef634",
+   "task": "icon.derivatives"
+  },
+  "assets/icons/icon-1024.png": {
+   "format": "png",
+   "role": "icon_master",
+   "sha256": "e9d389b53d9c7c0a49a4e63ac2d962cf988ee1ab72bf6a6af803ab49534e1b72",
+   "task": "icon.derivatives"
+  },
+  "assets/icons/icon-192.png": {
+   "format": "png",
+   "role": "icon",
+   "sha256": "56b4b2fd1e8a24fdd4b6af8e0651b0fcbee8011a2f8f9a9f129a84b20c436137",
+   "task": "icon.derivatives"
+  },
+  "assets/icons/icon-512.png": {
+   "format": "png",
+   "role": "icon",
+   "sha256": "76d028b8b3fbf925a2244f2f5a56b5dd85abc039cd7fb0888984b12576a61ab5",
+   "task": "icon.derivatives"
+  },
+  "assets/icons/icon-maskable-512.png": {
+   "format": "png",
+   "role": "icon",
+   "sha256": "3c2aa39ebc1953b223b9935020cec1d1a6e9ec8b6d06f366aef943d6743df0d1",
+   "task": "icon.derivatives"
+  },
+  "assets/icons/icon.svg": {
+   "format": "svg",
+   "role": "icon",
+   "sha256": "0e459346a0660afab047f1b871d0b5785b072e65e54d1858ac1a649effe48d96",
+   "task": "icon.derivatives"
+  },
   "assets/materials/sand.material.json": {
    "format": "json",
    "role": "material",

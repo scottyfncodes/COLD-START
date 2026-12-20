@@ -47,6 +47,7 @@ export const HAZARD = {
   charge_radius: 1,        // 3 x 3
   incident_s: 2.6,         // how long the incident report holds before the hoist
   damage_regen_s: 2.5,     // an abandoned block heals
+  close_call_pay: 15,      // hazard pay when a boulder lands in the next cell and misses
 };
 
 export const ECONOMY = {
@@ -55,10 +56,14 @@ export const ECONOMY = {
   // the Bureau pays a royalty on every piece of ore that reaches the stores: funding never runs dry
   royalty: { coal: 4, iron: 6, copper: 10 },
   smelt_s: 5,              // seconds per ingot
+  hearth_factor: 0.5,      // the second hearth halves it
   ingots_per_coal: 3,
   pump_row_s: 1.1,         // seconds to drain one row of the aquifer
   lift_delay_s: 1.2,       // bucket line: seconds from pack to stores
 };
+
+// The return line can be felt before it can be seen: a slow knock from below that quickens on the way down.
+export const PULSE = { fromRow: 96, far_s: 7, near_s: 1.5 };
 
 export const CLIMATE = {
   start_c: 4.0,
