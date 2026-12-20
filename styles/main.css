@@ -181,6 +181,7 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 
 /* ---- incident, report, menu ---- */
 .incident-plate, .report-plate, .menu-plate { width: min(420px, 100%); padding: var(--s-5); display: grid; gap: var(--s-3); max-height: 100%; overflow-y: auto; }
+.incident-plate, .report-plate { background: var(--bg); }
 .incident-plate { padding-top: 0; animation: slide var(--slide); }
 .incident-plate::before { margin-bottom: var(--s-3); }
 .status.tight dd { font-size: var(--t-md); }

@@ -128,12 +128,13 @@ export function createSurface(scene, assets, fx) {
   // Ground: behind the cut, and the two shoulders either side of the lease.
   const groundMat = new THREE.MeshStandardMaterial({ color: '#7c8064', roughness: 1, normalMap: assets.sandNormal });
   groundMat.normalMap.repeat.set(1, 1);
+  groundMat.normalScale.set(0.18, 0.18);
   const groundUv = (geo, sx, sz) => { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * sx, uv.getY(i) * sz); return geo; };
-  const backGround = new THREE.Mesh(groundUv(new THREE.PlaneGeometry(700, 40), 120, 8), groundMat);
+  const backGround = new THREE.Mesh(groundUv(new THREE.PlaneGeometry(700, 40), 35, 2), groundMat);
   backGround.rotation.x = -Math.PI / 2; backGround.position.set(0, 0, -20.5);
   group.add(backGround);
   for (const dir of [-1, 1]) {
-    const shoulder = new THREE.Mesh(groundUv(new THREE.PlaneGeometry(345, 1), 60, 0.25), groundMat);
+    const shoulder = new THREE.Mesh(groundUv(new THREE.PlaneGeometry(345, 1), 17, 0.05), groundMat);
     shoulder.rotation.x = -Math.PI / 2; shoulder.position.set(dir * (W / 2 + 172.5), 0, 0);
     group.add(shoulder);
   }
@@ -306,7 +307,7 @@ export function createSurface(scene, assets, fx) {
   const flakePos = new Float32Array(FLAKES * 3);
   for (let i = 0; i < FLAKES; i++) { flakePos[i * 3] = (Math.random() - 0.5) * 44; flakePos[i * 3 + 1] = Math.random() * 22 - 2; flakePos[i * 3 + 2] = -Math.random() * 30 + 6; }
   const flakeGeo = new THREE.BufferGeometry(); flakeGeo.setAttribute('position', new THREE.BufferAttribute(flakePos, 3));
-  const flakes = new THREE.Points(flakeGeo, new THREE.PointsMaterial({ map: softDot(), color: '#ffffff', size: 0.16, transparent: true, opacity: 0.8, depthWrite: false, fog: false }));
+  const flakes = new THREE.Points(flakeGeo, new THREE.PointsMaterial({ map: softDot(), color: '#ffffff', size: 0.24, transparent: true, opacity: 0.8, depthWrite: false, fog: false }));
   flakes.frustumCulled = false;
   group.add(flakes);
 
@@ -326,7 +327,7 @@ export function createSurface(scene, assets, fx) {
     group, sun, hemi, sunDir: SUN_DIR,
     // keep the disc clear of the title block, which sits left on a phone and a desktop alike
     placeSun(portrait) {
-      for (const m of [sunCore, sunHaze]) m.position.set(portrait ? 80 : -62, portrait ? 1 : 10, -400);
+      for (const m of [sunCore, sunHaze]) m.position.set(portrait ? 88 : -62, portrait ? 1 : 10, -400);
       sunHaze.scale.setScalar(portrait ? 80 : 150);
     },
     // freeze 0..1, state for what is built, depth01: 0 at the surface, 1 well underground
@@ -373,8 +374,8 @@ export function createSurface(scene, assets, fx) {
       for (const s of swells) s.scale.y = 0.5 * Math.max(0.02, 1 - freeze * 1.4);
 
       // snow fall thickens with the freeze
-      const density = 0.18 + freeze * 0.82;
-      flakes.material.opacity = 0.35 + density * 0.55;
+      const density = 0.42 + freeze * 0.58;
+      flakes.material.opacity = 0.45 + density * 0.5;
       flakes.geometry.setDrawRange(0, Math.floor(FLAKES * density));
       const fall = 1.6 + freeze * 2.6, wind = 1.0 + freeze * 5.5;
       for (let i = 0; i < FLAKES; i++) {

@@ -44,7 +44,7 @@ export function createAnomaly(scene) {
   group.add(wheel);
 
   const glow = new THREE.PointLight('#ffb060', 0, 60, 1.2);
-  glow.position.set(0, top - 13, 11);
+  glow.position.set(0, top - 13, 22);
   group.add(glow);
   const sweep = new THREE.PointLight('#ffd9a0', 0, 34, 1.3);
   sweep.position.set(-40, top - 8, 7);
@@ -63,7 +63,7 @@ export function createAnomaly(scene) {
       mat.emissiveIntensity = hum * 0.5 + k * 0.1;
       // the close-up on the nameplate dims the wash so the last line can be read
       const close = reveal >= 0 ? Math.min(1, Math.max(0, (reveal - 4.6) / 1.6)) : 1;
-      glow.intensity = k * (300 - close * 150);
+      glow.intensity = k * (520 - close * 170);
       plate.material.emissiveIntensity = k * 0.6;
       // one slow sweep of light along the plating: the survey pulse
       if (reveal >= 0) { sweep.intensity = 500 * Math.sin(Math.min(1, reveal / 4.2) * Math.PI); sweep.position.x = -42 + (reveal / 4.2) * 84; }

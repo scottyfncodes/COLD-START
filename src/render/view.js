@@ -66,6 +66,7 @@ export function createView(canvas, assets, sim) {
     camera.aspect = cam.aspect;
     camera.updateProjectionMatrix();
     surface.placeSun(cam.aspect < 1);
+    blocks.setPortrait(cam.aspect < 1);
   }
 
   function onEvents(events) {
