@@ -24,11 +24,10 @@
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 </head>
 <body>
-<canvas id="view" aria-label="The dig"></canvas>
-
-<div id="stick" class="stick" hidden aria-hidden="true"><div class="stick-knob"></div></div>
-
 <main id="ui">
+  <canvas id="view" role="img" aria-label="The dig"></canvas>
+  <div id="stick" class="stick" hidden aria-hidden="true"><div class="stick-knob"></div></div>
+
   <!-- Loading -->
   <section id="loading" class="overlay center" role="status" aria-live="polite">
     <div class="plate loading-plate">
@@ -79,7 +78,7 @@
       <div class="plate readout" id="hud-funds">
         <span class="label">Funding</span>
         <span class="value">§<span id="funding-value">0</span></span>
-        <span class="sub pack" id="pack" aria-label="Pack"></span>
+        <span class="sub pack" id="pack" role="img" aria-label="Pack"></span>
       </div>
       <div class="plate readout cold" id="hud-temp">
         <span class="label">Global mean</span>
@@ -181,9 +180,9 @@
       <p class="credit">COLD START · Phases One to Three · <a data-haveanapp href="https://haveanapp.com" target="_blank" rel="noopener">by HaveAnApp</a></p>
     </div>
   </section>
+  <noscript><p class="noscript">COLD START needs JavaScript to dig.</p></noscript>
 </main>
 
-<noscript><p class="noscript">COLD START needs JavaScript to dig.</p></noscript>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

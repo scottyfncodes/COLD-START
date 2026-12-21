@@ -190,7 +190,7 @@ async function boot() {
       }
     }
     view.render(paused ? 0 : dt);
-    ui.update(dt);
+    ui.update(paused ? 0 : dt);          // notices and the radio wait behind the menu too
     // the end of the cold start is heard from the surface, where it is seen from
     const above = rt.mode === 'reveal' && rt.revealKey === 'start' && rt.revealT >= START.cut_s;
     const depth01 = above ? 0 : Math.max(0, Math.min(1, (rt.py + 1) / 6));

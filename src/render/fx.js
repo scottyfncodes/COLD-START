@@ -81,7 +81,8 @@ export function createFx(scene) {
       }
       shake.amp *= Math.exp(-dt * 14);
       if (shake.amp < 0.001) shake.amp = 0;
-      shake.x = (Math.random() - 0.5) * 2 * shake.amp; shake.y = (Math.random() - 0.5) * 2 * shake.amp;
+      // a frame with no time in it is the game paused: the picture holds still
+      if (dt > 0) { shake.x = (Math.random() - 0.5) * 2 * shake.amp; shake.y = (Math.random() - 0.5) * 2 * shake.amp; }
     },
   };
 }

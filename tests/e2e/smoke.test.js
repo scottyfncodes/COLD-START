@@ -310,6 +310,48 @@ test('arriving somewhere new does not rebuild every material on screen', async (
   await context.close();
 });
 
+test('pausing straight after a strike holds the whole picture still, and the notice waits', async () => {
+  const { context, page, errors } = await open(DESKTOP);
+  await ready(page);
+  await page.click('#btn-start');
+  await page.evaluate(() => window.__game.debug.scene('dig'));
+  await page.waitForFunction(() => window.__game.state === 'playing');
+  await page.waitForTimeout(600);
+  // a strike shakes the camera and raises a notice; the menu opens in the middle of both
+  await page.keyboard.down('ArrowDown');
+  await page.waitForTimeout(350);
+  await page.keyboard.press('Escape');
+  await page.keyboard.up('ArrowDown');
+  await page.waitForSelector('#menu:not([hidden])');
+  await page.waitForTimeout(400);
+  const dug = (await game(page)).dug;
+  const frames = [];
+  for (let i = 0; i < 4; i++) { frames.push(await page.screenshot()); await page.waitForTimeout(300); }
+  for (let i = 1; i < frames.length; i++) assert.ok(frames[i].equals(frames[0]), `frame ${i} of the paused game differs from the first`);
+  assert.equal((await game(page)).dug, dug);
+  await page.keyboard.press('Escape');
+  await page.keyboard.down('ArrowDown');
+  await page.waitForFunction((n) => window.__game.blocksDug > n, dug);
+  await page.keyboard.up('ArrowDown');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('everything on the page sits inside the main landmark', async () => {
+  const { context, page } = await open(PHONE, { touch: true });
+  await ready(page);
+  const outside = await page.evaluate(() => [...document.body.children].filter((e) => !['MAIN', 'SCRIPT'].includes(e.tagName)).map((e) => e.outerHTML.slice(0, 60)));
+  assert.deepEqual(outside, []);
+  assert.equal(await page.getAttribute('#view', 'role'), 'img');
+  // and the dig still takes a thumb
+  await page.click('#btn-start');
+  await page.waitForFunction(() => window.__game.state === 'playing');
+  await page.mouse.move(195, 330); await page.mouse.down(); await page.mouse.move(195, 400, { steps: 4 });
+  await page.waitForFunction(() => window.__game.blocksDug > 0, null, { timeout: 30000 });
+  await page.mouse.up();
+  await context.close();
+});
+
 test('a missing asset ends in a readable notice, not a blank screen', { skip: !!process.env.BASE_URL }, async () => {
   const context = await browser.newContext({ viewport: PHONE });
   opened.add(context);
