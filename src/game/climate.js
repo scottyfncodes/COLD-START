@@ -4,15 +4,19 @@
 import { CLIMATE } from './config.js';
 
 export function globalTemp(state) {
-  const minutes = state.clock / 60;
-  let t = CLIMATE.start_c + CLIMATE.per_minute_c * minutes;
-  if (state.tapClock != null) {
-    // from the moment the tap comes on, the decline runs at a reduced rate
-    const before = Math.min(state.clock, state.tapClock) / 60;
-    const after = Math.max(0, state.clock - state.tapClock) / 60;
-    t = CLIMATE.start_c + CLIMATE.per_minute_c * (before + after * CLIMATE.tap_factor);
-  }
-  return Math.max(CLIMATE.floor_c, t);
+  const { clock } = state;
+  const tap = state.tapClock ?? Infinity, valve = state.valveClock ?? Infinity;
+  const cooling = Math.min(clock, tap, valve) / 60;                    // minutes at the full rate
+  const tapped = Math.max(0, Math.min(clock, valve) - tap) / 60;       // minutes with the tap slowing it
+  const open = Math.max(0, clock - valve) / 60;                        // minutes with the valve open
+  const low = Math.max(CLIMATE.floor_c, CLIMATE.start_c + CLIMATE.per_minute_c * (cooling + tapped * CLIMATE.tap_factor));
+  return Math.min(CLIMATE.start_c, low + CLIMATE.valve_per_minute_c * open);
+}
+
+// Degrees per minute the global mean is moving at right now.
+export function trend(state) {
+  if (state.valveClock != null) return globalTemp(state) >= CLIMATE.start_c ? 0 : CLIMATE.valve_per_minute_c;
+  return CLIMATE.per_minute_c * (state.tapClock != null ? CLIMATE.tap_factor : 1);
 }
 
 // The global mean before any tap, at a given moment on the play clock.

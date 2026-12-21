@@ -11,7 +11,7 @@ const KEYS = {
 export function createInput(surface, stickEl) {
   const held = [];                 // key codes, most recent last
   const stick = { active: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0 };
-  let hoist = false, charge = false;
+  let hoist = false, charge = false, relay = false;
   let lastDir = { dx: 0, dy: 0 }, lastDirAt = -1e9;
   const knob = stickEl.querySelector('.stick-knob');
 
@@ -53,6 +53,7 @@ export function createInput(surface, stickEl) {
     if (KEYS[e.code]) { if (!held.includes(e.code)) held.push(e.code); e.preventDefault(); }
     else if (e.code === 'Space') { hoist = true; e.preventDefault(); }
     else if (e.code === 'KeyE') { charge = true; }
+    else if (e.code === 'KeyR') { relay = true; }
   });
   window.addEventListener('keyup', (e) => { const i = held.indexOf(e.code); if (i >= 0) held.splice(i, 1); });
   window.addEventListener('blur', () => { held.length = 0; stick.active = false; showStick(); });
@@ -60,6 +61,7 @@ export function createInput(surface, stickEl) {
   return {
     pressHoist() { hoist = true; },
     pressCharge() { charge = true; },
+    pressRelay() { relay = true; },
     // Read once per simulation step. A direction released a moment ago still counts (input buffer),
     // so a quick tap always produces at least one strike.
     read(now) {
@@ -73,10 +75,10 @@ export function createInput(surface, stickEl) {
       }
       if (dx || dy) { lastDir = { dx, dy }; lastDirAt = now; }
       else if (now - lastDirAt < FEEL.input_buffer_ms) ({ dx, dy } = lastDir);
-      const out = { dx, dy, hoist, charge };
-      hoist = false; charge = false;
+      const out = { dx, dy, hoist, charge, relay };
+      hoist = false; charge = false; relay = false;
       return out;
     },
-    clear() { held.length = 0; stick.active = false; hoist = charge = false; lastDirAt = -1e9; showStick(); },
+    clear() { held.length = 0; stick.active = false; hoist = charge = relay = false; lastDirAt = -1e9; showStick(); },
   };
 }

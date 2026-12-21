@@ -1,15 +1,17 @@
 // The whole saved game in one plain object, plus (de)serialisation with validation.
 // Anything read back from storage is untrusted: it is checked field by field and clamped.
 
-import { WORLD, SAVE_VERSION, PACK_SIZES, LAMP_RADII, TOOLS, MAX_CHARGES, ECONOMY } from './config.js';
+import { WORLD, SAVE_VERSION, PACK_SIZES, LAMP_RADII, TOOLS, MAX_CHARGES, ECONOMY, DEEP } from './config.js';
 import { MATERIALS } from './materials.js';
 import { generate } from './worldgen.js';
 
 const CELLS = WORLD.width * WORLD.rows;
-const ITEMS = ['coal', 'iron', 'copper'];
-const STORES = ['coal', 'iron', 'copper', 'steel', 'copperBar'];
-const BUILDS = ['furnace', 'hearth', 'pump', 'lift', 'tap'];
-const FLAGS = ['hitRock', 'hitGranite', 'hitWater', 'anomaly', 'reportSeen', 'firstHoist', 'drained', 'filed'];
+const LEGACY_ROWS = 126;                 // a Phase One save stops at the return line
+export const ITEMS = ['coal', 'iron', 'copper', 'tungsten'];
+export const SMELTS = { iron: 'steel', copper: 'copperBar', tungsten: 'tungstenBar' };
+const STORES = [...ITEMS, ...Object.values(SMELTS)];
+const BUILDS = ['furnace', 'hearth', 'pump', 'lift', 'tap', 'valve'];
+const FLAGS = ['hitRock', 'hitGranite', 'hitWater', 'anomaly', 'reportSeen', 'firstHoist', 'drained', 'filed', 'hitSill', 'valve', 'report2Seen'];
 
 export function newState(seed = (Math.random() * 0x7fffffff) | 0) {
   return {
@@ -22,25 +24,29 @@ export function newState(seed = (Math.random() * 0x7fffffff) | 0) {
     packTier: 0,
     lampTier: 0,
     charges: 0,
-    pack: { coal: 0, iron: 0, copper: 0 },
-    stores: { coal: 0, iron: 0, copper: 0, steel: 0, copperBar: 0 },
+    relayStock: 0,     // coolant relays carried
+    relays: [],        // coolant relays placed in the deep crust: { x, y }
+    suit: false,
+    pack: { coal: 0, iron: 0, copper: 0, tungsten: 0 },
+    stores: { coal: 0, iron: 0, copper: 0, tungsten: 0, steel: 0, copperBar: 0, tungstenBar: 0 },
     funding: 0,
-    built: { furnace: false, hearth: false, pump: false, lift: false, tap: false },
+    built: { furnace: false, hearth: false, pump: false, lift: false, tap: false, valve: false },
     furnace: { fuel: 0, job: null, t: 0 },
     pumpT: 0,
     orders: 0,         // purchase orders filled on this lease
     maxDepth: 0,
     clock: 0,          // seconds of play: the planet cools on this
     tapClock: null,    // clock value when the thermal tap came on
+    valveClock: null,  // clock value when the supply valve was opened
     flags: {},
     told: {},          // story beats already delivered
     curios: [],        // indices of curios found
     log: [],           // radio and discovery log, newest last
-    stats: { blocks: 0, hoists: 0, incidents: 0, ore: 0, closeCalls: 0 },
+    stats: { blocks: 0, hoists: 0, incidents: 0, ore: 0, closeCalls: 0, overheats: 0 },
   };
 }
 
-export const packCount = (s) => s.pack.coal + s.pack.iron + s.pack.copper;
+export const packCount = (s) => s.pack.coal + s.pack.iron + s.pack.copper + s.pack.tungsten;
 export const packCap = (s) => PACK_SIZES[s.packTier];
 export const lampRadius = (s) => LAMP_RADII[s.lampTier];
 export const smeltTime = (s) => ECONOMY.smelt_s * (s.built.hearth ? ECONOMY.hearth_factor : 1);
@@ -50,12 +56,15 @@ function toBase64(bytes) {
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   return btoa(bin);
 }
-function fromBase64(text, length) {
+// Reads a saved grid over `base`. A Phase One save is shorter: its rows above the return line are
+// kept, and everything from the line down comes from `base` (the deep crust the seed generates).
+function fromBase64(text, base) {
   const bin = atob(text);
-  if (bin.length !== length) throw new Error('wrong length');
-  const out = new Uint8Array(length);
-  for (let i = 0; i < length; i++) out[i] = bin.charCodeAt(i);
-  return out;
+  const legacy = bin.length === WORLD.width * LEGACY_ROWS;
+  if (bin.length !== base.length && !legacy) throw new Error('wrong length');
+  const keep = legacy ? WORLD.width * WORLD.anomalyRow : base.length;
+  for (let i = 0; i < keep; i++) base[i] = bin.charCodeAt(i);
+  return base;
 }
 
 export function serialize(s) {
@@ -72,26 +81,34 @@ export function deserialize(text) {
   if (!raw || typeof raw !== 'object' || raw.v !== SAVE_VERSION) return null;
   try {
     const s = newState(int(raw.seed, 0, 0x7fffffff));
-    s.cells = fromBase64(String(raw.cells), CELLS);
+    s.cells = fromBase64(String(raw.cells), s.cells);
     for (let i = 0; i < CELLS; i++) if (s.cells[i] >= MATERIALS.length) return null;
-    s.seen = fromBase64(String(raw.seen), CELLS);
+    s.seen = fromBase64(String(raw.seen), new Uint8Array(CELLS));
     s.player = { x: int(raw.player?.x, 0, WORLD.width - 1, WORLD.shaftX), y: int(raw.player?.y, -1, WORLD.rows - 1, -1) };
     s.tool = int(raw.tool, 0, TOOLS.length - 1);
     s.packTier = int(raw.packTier, 0, PACK_SIZES.length - 1);
     s.lampTier = int(raw.lampTier, 0, LAMP_RADII.length - 1);
     s.charges = int(raw.charges, 0, MAX_CHARGES);
     for (const k of ITEMS) s.pack[k] = int(raw.pack?.[k], 0, 999);
+    s.relayStock = int(raw.relayStock, 0, DEEP.max_relays);
+    s.suit = raw.suit === true;
+    if (Array.isArray(raw.relays)) {
+      s.relays = raw.relays.slice(0, 64)
+        .filter((r) => Number.isInteger(r?.x) && Number.isInteger(r?.y) && r.x >= 0 && r.x < WORLD.width && r.y >= WORLD.deepRow && r.y < WORLD.rows)
+        .map((r) => ({ x: r.x, y: r.y }));
+    }
     for (const k of STORES) s.stores[k] = int(raw.stores?.[k], 0, 99999);
     s.funding = int(raw.funding, 0, 9999999);
     for (const k of BUILDS) s.built[k] = raw.built?.[k] === true;
     s.furnace.fuel = int(raw.furnace?.fuel, 0, 99);
-    s.furnace.job = raw.furnace?.job === 'iron' || raw.furnace?.job === 'copper' ? raw.furnace.job : null;
+    s.furnace.job = Object.hasOwn(SMELTS, raw.furnace?.job) ? raw.furnace.job : null;
     s.furnace.t = num(raw.furnace?.t, 0, 60, 0);
     s.pumpT = num(raw.pumpT, 0, 60, 0);
     s.orders = int(raw.orders, 0, 9999);
     s.maxDepth = int(raw.maxDepth, 0, WORLD.rows);
     s.clock = num(raw.clock, 0, 1e7, 0);
     s.tapClock = raw.tapClock == null ? null : num(raw.tapClock, 0, 1e7, 0);
+    s.valveClock = raw.valveClock == null ? null : num(raw.valveClock, 0, 1e7, 0);
     for (const k of FLAGS) if (raw.flags?.[k] === true) s.flags[k] = true;
     if (raw.told && typeof raw.told === 'object') for (const k of Object.keys(raw.told).slice(0, 200)) if (/^[\w.-]{1,40}$/.test(k)) s.told[k] = true;
     if (Array.isArray(raw.curios)) s.curios = raw.curios.filter((n) => Number.isInteger(n) && n >= 0 && n < 16).slice(0, 16);

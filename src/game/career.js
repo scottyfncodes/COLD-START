@@ -17,9 +17,11 @@ export const COMMENDATIONS = [
   { id: 'property', name: 'Lost property', text: 'Hand in everything that is not rock.', test: (s) => s.curios.length >= CURIOS.length },
   { id: 'hazard', name: 'Hazard pay', text: 'Log three near misses and keep the paperwork.', test: (s) => s.stats.closeCalls >= 3 },
   { id: 'supplier', name: 'Preferred supplier', text: 'Fill six purchase orders on one lease.', test: (s) => s.orders >= 6 },
+  { id: 'phase2', name: 'Phase Two', text: 'Open the isolation valve on the supply line.', test: (s) => s.built.valve },
+  { id: 'rare', name: 'Served rare', text: 'Open the valve without one overheating report.', test: (s) => s.built.valve && s.stats.overheats === 0 },
 ];
 
-const GRADES = [[0, 'Excavator, probationary'], [1, 'Excavator'], [3, 'Senior Excavator'], [5, 'Principal Excavator'], [7, 'Excavator Emeritus']];
+const GRADES = [[0, 'Excavator, probationary'], [1, 'Excavator'], [3, 'Senior Excavator'], [5, 'Principal Excavator'], [7, 'Chief Excavator'], [9, 'Excavator Emeritus']];
 
 export const newCareer = () => ({ leases: 0, best: null, earned: {} });
 export const earnedCount = (career) => COMMENDATIONS.filter((c) => career.earned[c.id]).length;

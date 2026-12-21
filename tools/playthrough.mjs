@@ -1,4 +1,4 @@
-// A simple bot that plays Phase One through the real simulation: dig down, pick up ore on the way,
+// A simple bot that plays the lease through the real simulation, to the tap or on to the valve: dig down, pick up ore on the way,
 // hoist when full or stopped, buy what the dig needs next. It knows where the ore is (a player has to
 // look), so its times are a floor, not a forecast. Used by the completability test and for tuning:
 //   node tools/playthrough.mjs [seed ...]
@@ -8,14 +8,15 @@ import { M, MATERIALS, isOre } from '../src/game/materials.js';
 import { newState, packCount, packCap } from '../src/game/state.js';
 import { createSim } from '../src/game/sim.js';
 import { CATALOGUE, buy, canBuy } from '../src/game/economy.js';
+import { cooled } from '../src/game/deep.js';
 
 const { width: W, rows: H } = WORLD;
 const DT = 1 / 30;
-const NEEDED = ['pickaxe', 'furnace', 'drill', 'pump', 'tap'];
-const NICE = ['lift', 'pack1', 'lamp1', 'pack2', 'lamp2'];
+const NEEDED = ['pickaxe', 'furnace', 'drill', 'pump', 'tap', 'lance', 'tip', 'wheel'];
+const NICE = ['lift', 'pack1', 'lamp1', 'pack2', 'lamp2', 'relay', 'relay', 'relay', 'suit', 'hearth'];
 const DIRS = [[0, 1], [-1, 0], [1, 0], [0, -1]];
 
-export function play(seed, { maxSeconds = 3 * 3600 } = {}) {
+export function play(seed, { maxSeconds = 3 * 3600, until = 'tap' } = {}) {
   const state = newState(seed);
   const sim = createSim(state);
   const { rt } = sim;
@@ -45,7 +46,8 @@ export function play(seed, { maxSeconds = 3 * 3600 } = {}) {
       if (d >= limit) continue;
       for (const [dx, dy] of DIRS) {
         const nx = x + dx, ny = y + dy, key = ny * W + nx;
-        if (prev.has(key) || !diggable(nx, ny)) continue;
+        // a boulder can be dug from on top of it, where it has nowhere to fall
+        if (prev.has(key) || !(diggable(nx, ny) || (dy === 1 && sim.cell(nx, ny) === M.BOULDER && state.tool >= 1))) continue;
         if (dy < 0 && sim.cell(nx, ny) !== M.AIR) continue;            // you can climb an open shaft, not dig a ceiling
         if (dy === 0 && sim.cell(nx, ny) !== M.AIR && sim.cell(nx, ny - 1) === M.BOULDER) continue;
         if (dy === 0 && !sim.solidAt(x, y + 1) && sim.cell(nx, ny) === M.AIR && !sim.solidAt(nx, ny + 1)) continue;   // no walking on air
@@ -62,13 +64,14 @@ export function play(seed, { maxSeconds = 3 * 3600 } = {}) {
       bought = false;
       for (const id of NEEDED) if (buy(state, id)) { bought = true; mark(id); }
       const waiting = NEEDED.some((id) => { const it = CATALOGUE.find((c) => c.id === id); return it.visible(state) && !it.owned(state); });
+      if (state.tool >= 3) while (buy(state, 'relay')) bought = true;      // never go under the line without them
       if (!waiting) for (const id of NICE) if (buy(state, id)) { bought = true; mark(id); }
     }
   }
-  const smelting = () => state.built.furnace && (state.furnace.job || ((state.stores.iron || state.stores.copper) && (state.furnace.fuel || state.stores.coal)));
+  const smelting = () => state.built.furnace && (state.furnace.job || ((state.stores.iron || state.stores.copper || state.stores.tungsten) && (state.furnace.fuel || state.stores.coal)));
 
-  while (state.clock < maxSeconds && !state.built.tap) {
-    let input = { dx: 0, dy: 0, hoist: false, charge: false };
+  while (state.clock < maxSeconds && !state.built[until]) {
+    let input = { dx: 0, dy: 0, hoist: false, charge: false, relay: false };
     if (rt.mode === 'camp') {
       shop();
       const next = NEEDED.map((id) => CATALOGUE.find((c) => c.id === id)).find((it) => it.visible(state) && !it.owned(state));
@@ -76,11 +79,14 @@ export function play(seed, { maxSeconds = 3 * 3600 } = {}) {
       if ((next && smelting() && !canBuy(state, next)) || waitForPump) { /* stand by the furnace */ }
       else { forage = blocked && !!next && !waitForPump; blocked = false; sim.descend(); }      // stopped and cannot buy the answer: go and find ore
     } else if (rt.mode === 'reveal') {
-      mark('anomaly');
+      mark(rt.revealRow === WORLD.valveRow ? 'valve' : 'anomaly');
       if (rt.revealT > 8) sim.closeReport();
     } else if (rt.mode === 'playing' && !rt.move && !rt.falling) {
       const full = !state.built.lift && packCount(state) >= packCap(state);
-      if (rt.cy < 0 && (packCount(state) > 0 || blocked)) input.hoist = true;
+      const hot = rt.cy >= WORLD.deepRow && !cooled(state, rt.cy);
+      if (hot && rt.heat > 0.45 && state.relayStock > 0) input.relay = true;
+      else if (hot && rt.heat > 0.6) input.hoist = true;                    // out of relays: go and get more
+      else if (rt.cy < 0 && (packCount(state) > 0 || blocked)) input.hoist = true;
       else if (full || blocked) input.hoist = true;
       else {
         const ore = full ? null : stepToward((x, y) => isOre(sim.cell(x, y)), forage ? 200 : 5);
@@ -88,6 +94,7 @@ export function play(seed, { maxSeconds = 3 * 3600 } = {}) {
         const go = ore || down;
         if (go) { input.dx = go.dx; input.dy = go.dy; }
         else if (!forage && rt.cy === WORLD.anomalyRow - 1 && !state.flags.anomaly) input.dy = 1;      // knock on whatever that is
+        else if (!forage && rt.cy === WORLD.valveRow - 1 && !state.flags.valve) input.dy = 1;
         else blocked = true;
       }
     }
@@ -101,20 +108,23 @@ export function play(seed, { maxSeconds = 3 * 3600 } = {}) {
     if (state.flags.hitGranite) mark('granite');
     if (state.flags.hitWater) mark('water');
     if (state.flags.drained) mark('drained');
+    if (state.maxDepth > WORLD.deepRow) mark('through');
+    if (state.flags.hitSill) mark('sill');
   }
   return {
-    seed, done: state.built.tap, seconds: Math.round(state.clock), marks,
-    depth: state.maxDepth, hoists: state.stats.hoists, incidents: state.stats.incidents, blocks: state.stats.blocks,
+    seed, done: state.built[until], at: [rt.cx, rt.cy, rt.mode, state.relayStock, +rt.heat.toFixed(2), blocked, forage], seconds: Math.round(state.clock), marks,
+    depth: state.maxDepth, hoists: state.stats.hoists, incidents: state.stats.incidents, overheats: state.stats.overheats, relays: state.relays.length, blocks: state.stats.blocks,
     funding: state.funding, stores: { ...state.stores },
   };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const seeds = process.argv.slice(2).map(Number);
+  const until = process.argv.includes('--tap') ? 'tap' : 'valve';
+  const seeds = process.argv.slice(2).filter((a) => !a.startsWith('--')).map(Number);
   const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   for (const seed of seeds.length ? seeds : [1, 7, 42, 1234, 99991]) {
-    const r = play(seed);
+    const r = play(seed, { until });
     const marks = Object.entries(r.marks).map(([k, v]) => `${k} ${fmt(v)}`).join(' · ');
-    console.log(`seed ${seed}: ${r.done ? 'done' : `STUCK at ${r.depth} m`} in ${fmt(r.seconds)} · hoists ${r.hoists} · incidents ${r.incidents}\n  ${marks}\n  left: §${r.funding} ${JSON.stringify(r.stores)}`);
+    console.log(`seed ${seed}: ${r.done ? 'done' : `STUCK at ${r.depth} m`} in ${fmt(r.seconds)} · hoists ${r.hoists} · incidents ${r.incidents} (heat ${r.overheats}) · relays ${r.relays}\n  ${marks}\n  left: §${r.funding} ${JSON.stringify(r.stores)}`);
   }
 }

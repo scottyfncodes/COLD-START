@@ -15,6 +15,8 @@ export const CURIOS = [
   { name: 'A shovel', text: 'Standard issue, older pattern. Somebody has been assigned this before. Records has no comment.', pay: 90 },
   { name: 'A filing cabinet', text: 'Locked. Sixty metres into shale. The tab on the drawer reads RETURNS.', pay: 140 },
   { name: 'A rivet', text: 'Brass, the size of a dinner plate, and warm. It is not from anything of ours.', pay: 200 },
+  { name: 'A lunch box', text: 'Under the return line, in rock nobody has been in. One sandwich. Geology dates the bread to a Tuesday.', pay: 320 },
+  { name: 'A clipboard', text: 'A job sheet, mostly burnt. Legible: ISOLATE SUPPLY. REPLACE CORE. RESTORE SUPPLY. Only the first line is ticked.', pay: 480 },
 ];
 
 function costLine(state, id) {
@@ -30,10 +32,17 @@ function costLine(state, id) {
 // What the HUD's NEXT line says: always the one thing that moves the dig forward.
 export function objective(state) {
   const s = state;
-  if (s.built.tap) {
+  if (s.built.valve) {
     const o = currentOrder(s);
-    return { title: `Purchase order No. ${o.n}`, detail: `${o.name} ${Math.min(s.stores[o.item], o.qty)}/${o.qty} · pays §${o.pay}. Phase One is complete. The planet is still cooling.` };
+    return { title: `Purchase order No. ${o.n}`, detail: `${o.name} ${Math.min(s.stores[o.item], o.qty)}/${o.qty} · pays §${o.pay}. The valve is open. Phase Three is the core, and is pending everything.` };
   }
+  if (s.flags.valve) return { title: 'Build the valve handwheel', detail: costLine(s, 'wheel') };
+  if (s.tool >= 3) {
+    if (s.maxDepth <= WORLD.deepRow) return { title: 'Cut the service hatch', detail: 'Second column from the left, straight down through the return line.' };
+    if (s.flags.hitSill && s.tool < 4) return { title: 'Fit the tungsten tip', detail: `The olivine sill wants a harder point. ${costLine(s, 'tip')}` };
+    return { title: 'Keep digging', detail: `Uncooled rock will cook you. Coolant relays carried: ${s.relayStock}. Placed: ${s.relays.length}.` };
+  }
+  if (s.built.tap) return { title: 'Requisition the thermal lance', detail: `Phase Two is funded: under the return line. ${costLine(s, 'lance')}` };
   if (s.flags.anomaly) return { title: 'Build the thermal tap', detail: costLine(s, 'tap') };
   if (s.flags.drained || (s.maxDepth > WORLD.aquifer[1] + 1)) return { title: 'Keep digging', detail: 'The rock is getting warm. Nobody upstairs expected that.' };
   if (s.built.pump) return { title: 'Pump running', detail: 'The aquifer is draining. Dig through when it is dry.' };
@@ -92,14 +101,37 @@ const BEATS = [
     text: 'Stop digging. Do not touch it. ...What does the plate say?' },
   { id: 'tap', when: (s) => s.built.tap, from: BROADCAST,
     text: 'Unconfirmed reports of a warm building at the COLD START site. A queue has formed. The Bureau asks the public to stop hugging the radiator.' },
+  // Phase Two
+  { id: 'lance', when: (s) => s.tool >= 3, from: DIRECTOR,
+    text: 'Thermal lance issued. There is a service hatch in the return line, second column from the left. Whoever fitted it expected company.' },
+  { id: 'through', when: (s) => s.maxDepth > WORLD.deepRow, from: DIRECTOR,
+    text: 'You are under the return line. Nobody has a map for this. The rock is hot enough to end your shift: stay near the line, or leave coolant relays behind you as you go.' },
+  { id: 'relay', when: (s) => s.relays.length >= 1, from: DIRECTOR,
+    text: 'Relay running. That is eight metres either side of it you can work in. Procurement notes they are made of copper and you are standing in some.' },
+  { id: 'tungsten', when: (s) => s.stores.tungsten + s.stores.tungstenBar > 0, from: DIRECTOR,
+    text: 'Tungsten. The furnace will take it. Metallurgy would like some for a tip on that lance, and a suit so you stop coming back medium rare.' },
+  { id: 'seam', when: (s) => s.maxDepth >= WORLD.deepRow + 14, from: DIRECTOR,
+    text: 'The bright seams are volatile. Break one and it goes off a second later, three metres square. Take them from the side, with somewhere to step back to. Never from above.' },
+  { id: 'sill', when: (s) => s.flags.hitSill && s.tool < 4, from: DIRECTOR,
+    text: 'Olivine, wall to wall. The lance is warming it up nicely and nothing else. It wants a tungsten tip: eight bars.' },
+  { id: 'tip', when: (s) => s.tool >= 4, from: DIRECTOR,
+    text: 'Tungsten tip fitted. Below the sill the model has no opinion at all. You are the model now.' },
+  { id: 'knock2', when: (s) => s.maxDepth >= 206, from: DIRECTOR,
+    text: 'That knocking again. Slower than the return line, and heavier. Like something trying a door.' },
+  { id: 'valve', when: (s) => s.flags.valve, from: DIRECTOR,
+    text: 'Read me the tag. ...Say the last line again.' },
+  { id: 'wheel', when: (s) => s.built.valve, from: BROADCAST,
+    text: 'Every thermometer on Earth has just ticked up at once. Meteorologists are calling it "a Tuesday". The Bureau is calling it Phase Two.' },
+  { id: 'thaw', when: (s) => s.valveClock != null && s.clock - s.valveClock > 75, from: BROADCAST,
+    text: 'The harbour ice is breaking up. The ferry has sounded its horn, and nobody will admit to telling it to.' },
   // The surface, on its own clock
-  { id: 's1', when: (s) => stageOf(globalTemp(s)) >= 1, from: BROADCAST,
+  { id: 's1', when: (s) => !s.built.valve && stageOf(globalTemp(s)) >= 1, from: BROADCAST,
     text: 'First hard frost recorded at every station at once. Gardeners are advised to lower their expectations.' },
-  { id: 's2', when: (s) => stageOf(globalTemp(s)) >= 2, from: BROADCAST,
+  { id: 's2', when: (s) => !s.built.valve && stageOf(globalTemp(s)) >= 2, from: BROADCAST,
     text: 'The harbour is icing from the shore outward. The ferry will run until it cannot.' },
-  { id: 's3', when: (s) => stageOf(globalTemp(s)) >= 3, from: BROADCAST,
+  { id: 's3', when: (s) => !s.built.valve && stageOf(globalTemp(s)) >= 3, from: BROADCAST,
     text: 'The sea has frozen over. Skating is permitted. Morale is not improved by skating.' },
-  { id: 's4', when: (s) => stageOf(globalTemp(s)) >= 4, from: BROADCAST,
+  { id: 's4', when: (s) => !s.built.valve && stageOf(globalTemp(s)) >= 4, from: BROADCAST,
     text: 'Schools closed until further notice. The notice is the temperature. If you are the person in the hole: please hurry.' },
 ];
 

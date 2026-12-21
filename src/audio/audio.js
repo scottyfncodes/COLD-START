@@ -16,6 +16,7 @@ export function createAudio(settings) {
   let ctx = null, master = null, sfx = null, musicGain = null, caveGain = null, windGain = null;
   const buffers = {};
   let loading = null, noise = null, drill = null, drillGain = null, drillUntil = 0, combo = 0, comboAt = 0;
+  let lance = false;
   // older Safari cannot decode Ogg Vorbis: the same sounds are shipped as AAC beside it
   const ogg = typeof Audio !== 'undefined' && new Audio().canPlayType('audio/ogg; codecs="vorbis"') !== '';
   const urlOf = (name) => (ogg ? SOUNDS[name] : `assets/audio/aac/${name}.m4a`);
@@ -87,7 +88,7 @@ export function createAudio(settings) {
 
   function strike(mat, tool) {
     const family = MATERIALS[mat].family;
-    if (tool === 'drill') { drillUntil = ctx.currentTime + 0.16; return; }
+    if (tool === 'drill' || tool === 'lance') { drillUntil = ctx.currentTime + 0.16; lance = tool === 'lance'; return; }
     if (family === 'soft') burst({ freq: vary(520), dur: 0.11, volume: 0.5, tone: vary(110), toneDur: 0.09, toneVol: 0.5, sweep: 0.4 });
     else { burst({ type: 'bandpass', freq: vary(2600), q: 2.5, dur: 0.07, volume: 0.42, tone: vary(tool === 'pickaxe' ? 1500 : 900), toneDur: 0.05, toneVol: 0.16 }); play('hit', { volume: 0.35, rate: vary(1, 0.15) }); }
   }
@@ -116,6 +117,9 @@ export function createAudio(settings) {
       drill.userData = lfo;
     }
     if (drillGain) drillGain.gain.setTargetAtTime(on ? 0.22 : 0, ctx.currentTime, 0.03);
+    // the lance is the same motor an octave up, with a hiss on top
+    if (drill) drill.frequency.setTargetAtTime(lance ? 104 : 58, ctx.currentTime, 0.05);
+    if (on && lance && Math.random() < 0.25) burst({ type: 'highpass', freq: 5200, dur: 0.09, volume: 0.07 });
   }
 
   return {
@@ -164,6 +168,10 @@ export function createAudio(settings) {
           case 'incident': play('explosion', { volume: 0.7, rate: 0.6 }); break;
           case 'anomaly': clank(); burst({ freq: 120, dur: 2.5, volume: 0.5, tone: 48, toneDur: 3, toneVol: 0.7, sweep: 0.9 }); break;
           case 'pulse': burst({ freq: 90, dur: 0.5, volume: 0.25 + e.near * 0.4, tone: 44 - e.near * 8, toneDur: 0.7, toneVol: 0.5 + e.near * 0.4, sweep: 0.6 }); break;
+          case 'seamLit': burst({ type: 'highpass', freq: 3000, dur: 0.85, volume: 0.3, sweep: 2.2 }); break;
+          case 'relayPlaced': play('powerup', { volume: 0.4, rate: 1.5 }); burst({ type: 'bandpass', freq: 900, q: 6, dur: 0.5, volume: 0.15, sweep: 1.6 }); break;
+          case 'relayNone': burst({ freq: 300, dur: 0.08, volume: 0.3, tone: 160, toneDur: 0.1, toneVol: 0.3 }); break;
+          case 'heatWarn': burst({ type: 'bandpass', freq: 1400, q: 8, dur: 0.12, volume: 0.25, tone: e.level > 1 ? 1320 : 990, toneDur: 0.16, toneVol: 0.3 }); break;
           case 'closeCall': play('coin', { volume: 0.5, rate: 1.3 }); break;
           case 'bought': play('powerup', { volume: 0.55 }); break;
           case 'radio': burst({ type: 'bandpass', freq: 1800, q: 4, dur: 0.12, volume: 0.12 }); break;

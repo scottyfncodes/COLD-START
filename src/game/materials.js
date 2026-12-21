@@ -5,6 +5,7 @@ export const M = {
   AIR: 0, TOPSOIL: 1, SOIL: 2, CLAY: 3, SAND: 4, GRAVEL: 5,
   LIMESTONE: 6, SANDSTONE: 7, SHALE: 8, GRANITE: 9, BASALT: 10,
   COAL: 11, IRON: 12, COPPER: 13, BOULDER: 14, WATER: 15, ALLOY: 16, CURIO: 17,
+  GABBRO: 18, PERIDOTITE: 19, GRANULITE: 20, TUNGSTEN: 21, VOLATILE: 22, HATCH: 23,
 };
 
 export const MATERIALS = [
@@ -26,10 +27,16 @@ export const MATERIALS = [
   { id: M.WATER, key: 'water', name: 'Groundwater', tier: 99, hp: 0, family: 'fluid', color: '#2c6f8f' },
   { id: M.ALLOY, key: 'alloy', name: 'Unknown alloy', tier: 99, hp: 0, family: 'metal', color: '#b08a4c' },
   { id: M.CURIO, key: 'curio', name: 'Something in the rock', tier: 0, hp: 3, family: 'rock', color: '#d9c7a0', yields: 'curio' },
+  { id: M.GABBRO, key: 'gabbro', name: 'Gabbro', tier: 3, hp: 16, family: 'rock', color: '#3f5450' },
+  { id: M.PERIDOTITE, key: 'peridotite', name: 'Olivine sill', tier: 4, hp: 26, family: 'rock', color: '#8a9a3c' },
+  { id: M.GRANULITE, key: 'granulite', name: 'Granulite', tier: 3, hp: 22, family: 'rock', color: '#7a3f36' },
+  { id: M.TUNGSTEN, key: 'tungsten', name: 'Tungsten ore', tier: 3, hp: 9, family: 'rock', color: '#b9c6ee', yields: 'tungsten' },
+  { id: M.VOLATILE, key: 'volatile', name: 'Volatile seam', tier: 3, hp: 5, family: 'rock', color: '#ff8a2a' },
+  { id: M.HATCH, key: 'hatch', name: 'Service hatch', tier: 3, hp: 14, family: 'metal', color: '#c9a25a' },
 ];
 
 export const isSolid = (id) => id !== M.AIR && id !== M.WATER;
-export const isOre = (id) => id === M.COAL || id === M.IRON || id === M.COPPER;
+export const isOre = (id) => id === M.COAL || id === M.IRON || id === M.COPPER || id === M.TUNGSTEN;
 
 // The rock a row is made of when nothing special is in the cell: used for ore hosts, back walls and unlit rock.
 export function hostOf(row) {
@@ -40,6 +47,10 @@ export function hostOf(row) {
   if (row < 48) return M.GRANITE;
   if (row < 84) return M.SHALE;
   if (row < 120) return M.BASALT;
+  if (row < 128) return M.ALLOY;
+  if (row < 176) return M.GABBRO;
+  if (row < 179) return M.PERIDOTITE;
+  if (row < 230) return M.GRANULITE;
   return M.ALLOY;
 }
 
@@ -52,6 +63,10 @@ export const LAYERS = [
   { from: 79, name: 'Upper crust', sub: 'Aquifer' },
   { from: 84, name: 'Upper crust', sub: 'Warm basalt' },
   { from: 120, name: 'Unsurveyed', sub: 'Not rock' },
+  { from: 128, name: 'Deep crust', sub: 'Hot gabbro' },
+  { from: 176, name: 'Deep crust', sub: 'The olivine sill' },
+  { from: 179, name: 'Deep crust', sub: 'Granulite' },
+  { from: 230, name: 'Unsurveyed', sub: 'Also not rock' },
 ];
 
 export function layerAt(row) {

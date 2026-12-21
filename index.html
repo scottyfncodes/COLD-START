@@ -96,9 +96,17 @@
       <span class="label" id="radio-from"></span>
       <p id="radio-text" class="memo"></p>
     </div>
+    <div id="heat" class="plate heat" hidden role="meter" aria-label="Heat" aria-valuemin="0" aria-valuemax="100">
+      <span class="label" id="heat-label">Heat</span>
+      <span class="heat-bar"><i id="heat-fill"></i></span>
+    </div>
+    <div id="scorch" hidden></div>
     <p id="hint" class="hint" hidden role="status"></p>
     <button id="btn-menu" class="btn square small" type="button" aria-label="Menu">≡</button>
     <div class="actions">
+      <button id="btn-relay" class="btn square" type="button" hidden aria-label="Place a coolant relay">
+        <span class="glyph">❄</span><span class="cap">Relay <b id="relay-count">0</b></span>
+      </button>
       <button id="btn-charge" class="btn square" type="button" hidden aria-label="Place a blasting charge">
         <span class="glyph">✹</span><span class="cap">Charge <b id="charge-count">0</b></span>
       </button>
@@ -146,11 +154,11 @@
   <!-- Phase One report -->
   <section id="report" class="overlay center scrim" hidden>
     <div class="plate report-plate">
-      <p class="eyebrow">Survey report · Phase One</p>
-      <h2>The Earth has a nameplate.</h2>
-      <p class="memo">At 120 m the lease ends on plating that is not rock, is warm, and is wider than anything the Bureau has a form for. The planet appears to be equipment. The equipment appears to be overdue for service.</p>
+      <p class="eyebrow" id="report-eyebrow">Survey report · Phase One</p>
+      <h2 id="report-title">The Earth has a nameplate.</h2>
+      <p class="memo" id="report-memo"></p>
       <dl class="status grid" id="report-stats"></dl>
-      <p class="memo cold">Phase Two, the deep crust, is pending funding. In the meantime: there is heat in that pipe, and a camp upstairs that could use it.</p>
+      <p class="memo cold" id="report-next"></p>
       <button id="btn-report-close" class="btn primary big" type="button">Return to the dig</button>
     </div>
   </section>
@@ -167,7 +175,7 @@
       <input id="import-file" type="file" accept="application/json,.json" hidden aria-label="Dig file to import">
       <button id="btn-quit" class="btn row" type="button">Save and return to title</button>
       <button id="btn-resume" class="btn primary big" type="button">Resume</button>
-      <p class="credit">COLD START · Phase One · <a data-haveanapp href="https://haveanapp.com" target="_blank" rel="noopener">by HaveAnApp</a></p>
+      <p class="credit">COLD START · Phases One and Two · <a data-haveanapp href="https://haveanapp.com" target="_blank" rel="noopener">by HaveAnApp</a></p>
     </div>
   </section>
 </main>

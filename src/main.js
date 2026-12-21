@@ -96,7 +96,8 @@ async function boot() {
   function start() {
     audio.unlock();
     sim.begin();
-    if (state.flags.anomaly && !state.flags.reportSeen) { rt.mode = 'reveal'; rt.revealT = 8; rt.anomalyRevealed = true; }
+    if (state.flags.valve && !state.flags.report2Seen) sim.resumeReveal(WORLD.valveRow);
+    else if (state.flags.anomaly && !state.flags.reportSeen) sim.resumeReveal(WORLD.anomalyRow);
     view.markDirty();
     tellStory(); file();
   }
@@ -112,6 +113,7 @@ async function boot() {
     quit() { save(true); input.clear(); rt.mode = 'title'; ui.title(hasProgress()); },
     hoist() { input.pressHoist(); },
     charge() { input.pressCharge(); },
+    relay() { input.pressRelay(); },
     descend() { audio.ui(); sim.descend(); save(); },
     closeReport() { audio.ui(); sim.closeReport(); save(); },
     buy(id) {
@@ -154,6 +156,7 @@ async function boot() {
     for (const e of events) {
       if (e.type === 'curio') { const entry = recordCurio(state, e.n); if (entry) ui.say(entry); file(); }
       else if (e.type === 'closeCall') file();
+      else if (e.type === 'relayPlaced') saveT = AUTOSAVE_S;
       else if (e.type === 'smelted') e.audible = rt.mode === 'camp';
       else if (e.type === 'camp' || e.type === 'anomaly' || e.type === 'drained') saveT = AUTOSAVE_S;
     }
@@ -205,7 +208,9 @@ async function boot() {
   const idx = (x, y) => y * WORLD.width + x;
   function stage(depth, setup) {
     Object.assign(state, newState(7));
-    for (let y = 0; y <= depth; y++) state.cells[idx(WORLD.shaftX, y)] = M.AIR;
+    // the staged shaft runs down the main column, and through the return line by its hatch
+    const col = (y) => (y >= WORLD.anomalyRow && y < WORLD.deepRow ? WORLD.hatchX : WORLD.shaftX);
+    for (let y = 0; y <= depth; y++) state.cells[idx(col(y), y)] = M.AIR;
     for (let y = Math.max(0, depth - 8); y <= Math.min(WORLD.rows - 1, depth + 5); y++) for (let x = 0; x < WORLD.width; x++) state.seen[idx(x, y)] = 1;
     for (let y = 0; y <= depth; y++) for (let x = WORLD.shaftX - 1; x <= WORLD.shaftX + 1; x++) state.seen[idx(x, y)] = 1;
     state.player = { x: WORLD.shaftX, y: depth };
@@ -222,6 +227,10 @@ async function boot() {
     Object.assign(state.flags, { hitRock: true, hitGranite: true, hitWater: true, drained: true });
     state.funding = 640; state.clock = 1200;
     Object.assign(state.stores, { steel: 7, copperBar: 5, coal: 4 });
+  };
+  const under = () => {
+    deep(); state.tool = 3; state.built.tap = true; state.tapClock = 1100; state.clock = 1500; state.funding = 900;
+    Object.assign(state.flags, { anomaly: true, reportSeen: true });
   };
   const scenes = {
     dig() {
@@ -247,7 +256,25 @@ async function boot() {
     },
     report() {
       stage(WORLD.anomalyRow - 1, deep);
-      state.flags.anomaly = true; rt.mode = 'reveal'; rt.revealT = 8; rt.anomalyRevealed = true;
+      state.flags.anomaly = true; sim.resumeReveal(WORLD.anomalyRow);
+    },
+    // Phase Two: under the line with the lance, between two relays, with a seam and tungsten in reach
+    deep() {
+      stage(150, () => {
+        under(); state.cells[idx(WORLD.shaftX, 151)] = M.GABBRO;
+        state.cells[idx(WORLD.shaftX + 1, 150)] = M.TUNGSTEN; state.cells[idx(WORLD.shaftX - 2, 149)] = M.VOLATILE;
+        state.relays = [{ x: WORLD.shaftX, y: 138 }]; state.relayStock = 2;
+      });
+    },
+    hatch() { stage(WORLD.anomalyRow - 1, () => { under(); state.player.x = WORLD.hatchX; for (let y = 0; y < WORLD.anomalyRow; y++) state.cells[idx(WORLD.hatchX, y)] = M.AIR; state.maxDepth = WORLD.anomalyRow; }); forced = { dx: 0, dy: 1 }; },
+    valve() { stage(WORLD.valveRow - 1, () => { under(); state.tool = 4; state.suit = true; state.relays = [{ x: WORLD.shaftX, y: WORLD.valveRow - 4 }]; }); forced = { dx: 0, dy: 1 }; },
+    thaw() {
+      stage(-1, () => {
+        under(); state.tool = 4; state.maxDepth = WORLD.valveRow; state.clock = 1700;
+        Object.assign(state.flags, { valve: true, report2Seen: true });
+        Object.assign(state.stores, { tungstenBar: 12, steel: 14 }); state.funding = 1800;
+      });
+      sim.openCamp();
     },
   };
   window.__game = {

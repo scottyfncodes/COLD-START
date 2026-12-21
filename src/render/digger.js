@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { LAMP_RADII } from '../game/config.js';
+import { packCount } from '../game/state.js';
 import { wx } from './blocks.js';
 
 const ORANGE = '#ff6b1f';
@@ -52,6 +53,22 @@ function makeDrill() {
   return g;
 }
 
+// The thermal lance: a tank, a long tube and a point that is always lit. tipped: the tungsten point.
+function makeLance(tipped) {
+  const g = new THREE.Group();
+  const tank = part(new THREE.CylinderGeometry(0.07, 0.07, 0.26, 10), '#d9763a', { roughness: 0.45, metalness: 0.5 });
+  tank.position.y = -0.16;
+  const tube = part(new THREE.CylinderGeometry(0.022, 0.022, 0.5, 6), '#3a4047', { metalness: 0.8, roughness: 0.35 });
+  tube.position.y = -0.5;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(tipped ? 0.05 : 0.035, tipped ? 0.2 : 0.14, 6), new THREE.MeshBasicMaterial({ color: tipped ? '#dfe6ff' : '#ffd08a' }));
+  tip.rotation.x = Math.PI; tip.position.y = -0.8;
+  const hose = part(new THREE.TorusGeometry(0.12, 0.018, 5, 10, Math.PI), '#22262a');
+  hose.position.set(0, -0.05, -0.06); hose.rotation.y = Math.PI / 2;
+  g.add(tank, tube, tip, hose);
+  g.userData.bit = tip;
+  return g;
+}
+
 export function createDigger(scene) {
   const root = new THREE.Group();     // sits at the centre of the digger's cell
   const body = new THREE.Group();     // turned to face left or right, squashed on landing
@@ -83,7 +100,7 @@ export function createDigger(scene) {
   const glove = part(new THREE.SphereGeometry(0.055, 8, 6), '#2a3038'); glove.position.y = -0.24;
   arm.add(sleeve, glove);
   const hand = new THREE.Group(); hand.position.y = -0.24;
-  const tools = [makeShovel(), makePick(), makeDrill()];
+  const tools = [makeShovel(), makePick(), makeDrill(), makeLance(false), makeLance(true)];
   tools.forEach((t) => { t.visible = false; hand.add(t); });
   arm.add(hand);
   body.add(arm);
@@ -127,9 +144,10 @@ export function createDigger(scene) {
       let base = aimDown ? 0.25 : aimUp ? 2.7 : 1.35;       // radians forward from hanging
       let rot = -0.35;
       if (rt.striking) {
-        if (state.tool === 2) {
+        if (state.tool >= 2) {
           rot = -base + Math.sin(time * 95) * 0.035;
-          const bit = tools[2].userData.bit; bit.rotation.y += dt * 60;
+          const bit = tools[state.tool].userData.bit; bit.rotation.y += dt * 60;
+          if (state.tool >= 3) bit.scale.setScalar(1 + Math.sin(time * 60) * 0.25);        // the flame gutters
         } else {
           const p = rt.swingPhase;                              // 0 just struck -> 1 about to strike
           const back = Math.sin(Math.min(1, p * 1.25) * Math.PI) * 1.25;
@@ -146,7 +164,7 @@ export function createDigger(scene) {
       armL.rotation.x = rt.falling ? -2.4 : -stride * 0.6;
 
       // the pack shows what it is carrying
-      const cargo = state.pack.coal + state.pack.iron + state.pack.copper;
+      const cargo = packCount(state);
       load.visible = cargo > 0 && !state.built.lift;
       load.scale.y = 0.5 + Math.min(2.2, cargo / 5);
       load.position.y = 0.03 + load.scale.y * 0.05;

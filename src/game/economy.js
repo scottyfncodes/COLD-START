@@ -1,10 +1,10 @@
 // The requisitions catalogue: everything the operation can buy or build, what it costs and what it changes.
 // Each entry changes what the digger can do; none is a bigger number for its own sake.
 
-import { MAX_CHARGES } from './config.js';
+import { MAX_CHARGES, DEEP } from './config.js';
 
 export const RESOURCE_NAMES = {
-  funding: 'Funding', steel: 'Steel', copperBar: 'Copper', coal: 'Coal', iron: 'Iron ore', copper: 'Copper ore',
+  funding: 'Funding', steel: 'Steel', copperBar: 'Copper', tungstenBar: 'Tungsten', coal: 'Coal', iron: 'Iron ore', copper: 'Copper ore', tungsten: 'Tungsten ore',
 };
 
 export const CATALOGUE = [
@@ -104,6 +104,65 @@ export const CATALOGUE = [
     cost: { steel: 10, copperBar: 10, funding: 400 },
     visible: (s) => s.flags.anomaly, owned: (s) => s.built.tap,
     apply: (s) => { s.built.tap = true; s.tapClock = s.clock; },
+  },
+  // The Bureau sells back what it bought, at a price: a lease that has sold or mined out its ore is never stuck.
+  {
+    id: 'steelStock', form: '60-A', name: 'Steel, Bureau stock', kind: 'consumable',
+    desc: 'The same steel you sold us. The price reflects handling.',
+    effect: 'Two steel, delivered to stores.',
+    cost: { funding: 170 },
+    visible: (s) => s.built.tap, owned: () => false,
+    apply: (s) => { s.stores.steel += 2; },
+  },
+  {
+    id: 'copperStock', form: '60-B', name: 'Copper, Bureau stock', kind: 'consumable',
+    desc: 'Lightly used. Do not ask what it was wired to.',
+    effect: 'Two copper, delivered to stores.',
+    cost: { funding: 230 },
+    visible: (s) => s.built.tap, owned: () => false,
+    apply: (s) => { s.stores.copperBar += 2; },
+  },
+  // ---- Phase Two: under the return line ----
+  {
+    id: 'lance', form: '41-A', name: 'Thermal lance', kind: 'tool',
+    desc: 'Runs off the tap. Cuts what the drill only annoys.',
+    effect: 'Cuts the service hatch through the return line, and the rock under it.',
+    cost: { steel: 10, copperBar: 6, funding: 700 },
+    visible: (s) => s.built.tap, owned: (s) => s.tool >= 3,
+    apply: (s) => { s.tool = Math.max(s.tool, 3); },
+  },
+  {
+    id: 'relay', form: '33-C', name: 'Coolant relay', kind: 'consumable',
+    desc: 'A copper coil and a fan. The fan is doing its best.',
+    effect: `One relay. Placed in the deep crust, it keeps ${DEEP.relay_range} m above and below it cool enough to work.`,
+    cost: { copperBar: 2, funding: 60 },
+    visible: (s) => s.tool >= 3, owned: () => false,
+    available: (s) => s.relayStock < DEEP.max_relays,
+    apply: (s) => { s.relayStock = Math.min(DEEP.max_relays, s.relayStock + 1); },
+  },
+  {
+    id: 'suit', form: '14-H', name: 'Heat suit', kind: 'gear',
+    desc: 'Lined with tungsten foil. Smells of toast. That is you.',
+    effect: 'You last twice as long in uncooled rock, and cool off twice as fast.',
+    cost: { tungstenBar: 4, copperBar: 4, funding: 300 },
+    visible: (s) => s.tool >= 3 && (s.stores.tungsten > 0 || s.stores.tungstenBar > 0 || s.suit || s.tool >= 4), owned: (s) => s.suit,
+    apply: (s) => { s.suit = true; },
+  },
+  {
+    id: 'tip', form: '41-B', name: 'Tungsten tip', kind: 'tool',
+    desc: 'The lance, with a point on it. Olivine has been notified.',
+    effect: 'Cuts the olivine sill, and everything else faster.',
+    cost: { tungstenBar: 8, funding: 600 },
+    visible: (s) => s.tool >= 3 && (s.flags.hitSill || s.stores.tungstenBar > 0), owned: (s) => s.tool >= 4,
+    apply: (s) => { s.tool = Math.max(s.tool, 4); },
+  },
+  {
+    id: 'wheel', form: '50-A', name: 'Valve handwheel', kind: 'machine',
+    desc: 'The original is missing. This one is ours, so it is on a form.',
+    effect: 'Opens the isolation valve on the supply line. The planet gets its heating back.',
+    cost: { tungstenBar: 10, steel: 12, funding: 1500 },
+    visible: (s) => s.flags.valve, owned: (s) => s.built.valve,
+    apply: (s) => { s.built.valve = true; s.valveClock = s.clock; },
   },
 ];
 

@@ -2,9 +2,10 @@
 // No rendering and no DOM. update(dt, input) advances the world and returns the events that
 // happened, which the renderer, audio and UI turn into feedback.
 
-import { WORLD, FEEL, TOOLS, HAZARD, ECONOMY, PULSE } from './config.js';
+import { WORLD, FEEL, TOOLS, HAZARD, ECONOMY, PULSE, DEEP } from './config.js';
 import { M, MATERIALS, isSolid, isOre } from './materials.js';
-import { packCount, packCap, lampRadius, smeltTime } from './state.js';
+import { packCount, packCap, lampRadius, smeltTime, ITEMS, SMELTS } from './state.js';
+import { cooled, heatTime } from './deep.js';
 import { CURIO_ROWS } from './worldgen.js';
 
 const { width: W, rows: H } = WORLD;
@@ -22,11 +23,13 @@ export function createSim(state) {
     dmgIndex: -1, dmg: 0, dmgIdle: 0,
     hitStop: 0,
     boulders: [],             // { x, y, t, falling, vy }
-    charges: [],              // { x, y, t }
+    charges: [],              // { x, y, t, seam }: a placed charge, or a volatile seam that has been broken
     lift: [],                 // { item, t }
     returnPos: null,
     incident: null,           // { cause, lost, t }
     revealT: 0,
+    revealRow: WORLD.anomalyRow,   // which discovery the reveal is showing: the return line or the valve
+    heat: 0, heatLevel: 0,    // 0..1 dose of deep-crust heat, and the warning level last raised
     anomalyRevealed: false,
     throttle: 0,
     pulseT: PULSE.far_s * 0.5,
@@ -101,6 +104,7 @@ export function createSim(state) {
       const n = CURIO_ROWS.indexOf(y);
       if (n >= 0 && !state.curios.includes(n)) { state.curios.push(n); emit('curio', { n, x, y }); }
     } else if (def.yields) collect(def.yields, x, y);
+    if (mat === M.VOLATILE) { rt.charges.push({ x, y, t: DEEP.seam_fuse_s, seam: true }); emit('seamLit', { x, y }); }
     checkBoulderAbove(x, y);
   }
 
@@ -115,10 +119,19 @@ export function createSim(state) {
       return;
     }
     if (def.tier > tool.tier) {
-      if (mat === M.ALLOY && tx >= 0 && tx < W && ty >= WORLD.anomalyRow) {
-        if (!state.flags.anomaly) { state.flags.anomaly = true; rt.mode = 'reveal'; rt.revealT = 0; emit('anomaly', { x: tx, y: ty }); return; }
+      const inLease = tx >= 0 && tx < W;
+      const discover = (flag, row) => {
+        state.flags[flag] = true;
+        rt.mode = 'reveal'; rt.revealT = 0; rt.revealRow = row; rt.anomalyRevealed = false;
+        emit('anomaly', { x: tx, y: ty, row });
+      };
+      if (inLease && (mat === M.ALLOY || mat === M.HATCH) && ty >= WORLD.anomalyRow && ty < WORLD.deepRow) {
+        if (!state.flags.anomaly) { discover('anomaly', WORLD.anomalyRow); return; }
+      } else if (inLease && mat === M.ALLOY && ty >= WORLD.valveRow) {
+        if (!state.flags.valve) { discover('valve', WORLD.valveRow); return; }
       } else if (def.tier === 1) state.flags.hitRock = true;
       else if (mat === M.GRANITE) state.flags.hitGranite = true;
+      else if (mat === M.PERIDOTITE) state.flags.hitSill = true;
       emit('clank', { x: tx, y: ty, mat, need: def.tier });
       return;
     }
@@ -133,7 +146,7 @@ export function createSim(state) {
 
   function startIncident(cause) {
     const lost = packCount(state);
-    state.pack.coal = state.pack.iron = state.pack.copper = 0;
+    for (const k of ITEMS) state.pack[k] = 0;
     state.stats.incidents++;
     rt.incident = { cause, lost, t: HAZARD.incident_s };
     rt.returnPos = null;
@@ -155,6 +168,7 @@ export function createSim(state) {
     rt.px = rt.cx = WORLD.shaftX; rt.py = rt.cy = SURFACE;
     state.player.x = rt.cx; state.player.y = rt.cy;
     rt.move = null; rt.falling = false; rt.vy = 0;
+    rt.heat = 0; rt.heatLevel = 0;
     unload();
     rt.mode = 'camp';
     emit('camp');
@@ -191,6 +205,14 @@ export function createSim(state) {
       state.charges--;
       rt.charges.push({ x: rt.cx, y: rt.cy, t: HAZARD.charge_fuse_s });
       emit('chargePlaced', { x: rt.cx, y: rt.cy });
+    }
+    if (input.relay && rt.cy >= WORLD.deepRow) {
+      if (state.relayStock <= 0) emit('relayNone');
+      else if (!state.relays.some((r) => r.x === rt.cx && r.y === rt.cy)) {
+        state.relayStock--;
+        state.relays.push({ x: rt.cx, y: rt.cy });
+        emit('relayPlaced', { x: rt.cx, y: rt.cy });
+      }
     }
 
     if (rt.move) {
@@ -296,12 +318,13 @@ export function createSim(state) {
         for (let x = c.x - R; x <= c.x + R; x++) {
           if (x < 0 || x >= W || y < 0 || y >= H) continue;
           const mat = cell(x, y);
-          if (!isSolid(mat) || MATERIALS[mat].tier > 1) continue;
+          // a blasting charge moves soil and soft rock; a volatile seam moves whatever the lance can cut
+          if (!isSolid(mat) || mat === M.HATCH || MATERIALS[mat].tier > (c.seam ? 3 : 1)) continue;
           if (isOre(mat) && packFull()) continue;
           breakCell(x, y, 'blast');
         }
       }
-      if (rt.mode === 'playing' && Math.abs(Math.round(rt.px) - c.x) <= R && Math.abs(Math.round(rt.py) - c.y) <= R) startIncident('charge');
+      if (rt.mode === 'playing' && Math.abs(Math.round(rt.px) - c.x) <= R && Math.abs(Math.round(rt.py) - c.y) <= R) startIncident(c.seam ? 'seam' : 'charge');
     }
   }
 
@@ -314,7 +337,8 @@ export function createSim(state) {
     if (state.built.furnace) {
       const f = state.furnace;
       if (!f.job) {
-        const ore = state.stores.iron >= state.stores.copper ? (state.stores.iron > 0 ? 'iron' : null) : 'copper';
+        // whichever ore there is most of goes in next
+        const ore = Object.keys(SMELTS).reduce((best, k) => (state.stores[k] > (best ? state.stores[best] : 0) ? k : best), null);
         if (ore) {
           if (f.fuel <= 0 && state.stores.coal > 0) { state.stores.coal--; f.fuel += ECONOMY.ingots_per_coal; }
           if (f.fuel > 0) { f.fuel--; state.stores[ore]--; f.job = ore; f.t = 0; }
@@ -322,7 +346,7 @@ export function createSim(state) {
       } else {
         f.t += dt;
         if (f.t >= smeltTime(state)) {
-          const out = f.job === 'iron' ? 'steel' : 'copperBar';
+          const out = SMELTS[f.job];
           state.stores[out]++; f.job = null; f.t = 0;
           emit('smelted', { item: out });
         }
@@ -342,10 +366,23 @@ export function createSim(state) {
     }
   }
 
+  // Heat: builds in uncooled deep rock, drains near the line and around relays, and ends the shift at 1.
+  function updateHeat(dt) {
+    const fast = state.suit ? DEEP.suit_factor : 1;
+    if (rt.cy < WORLD.deepRow || cooled(state, rt.cy)) rt.heat = Math.max(0, rt.heat - (dt * fast) / DEEP.cool_s);
+    else rt.heat += dt / heatTime(state, rt.cy);
+    const level = rt.heat >= 0.8 ? 2 : rt.heat >= 0.45 ? 1 : 0;
+    if (level > rt.heatLevel) emit('heatWarn', { level });
+    rt.heatLevel = level;
+    if (rt.heat >= 1) { state.stats.overheats++; startIncident('heat'); }
+  }
+
   // Deep enough, the digger feels the return line knocking: slow at first, quicker the closer it is.
   function updatePulse(dt) {
-    if (rt.cy < PULSE.fromRow) return;
-    const near = Math.min(1, (rt.cy - PULSE.fromRow) / (WORLD.anomalyRow - 1 - PULSE.fromRow));
+    // above the line it is the line knocking; under it, whatever is at the bottom
+    const [from, to] = rt.cy < WORLD.deepRow ? [PULSE.fromRow, WORLD.anomalyRow - 1] : [PULSE.deepFromRow, WORLD.valveRow - 1];
+    if (rt.cy < from) return;
+    const near = Math.min(1, (rt.cy - from) / (to - from));
     rt.pulseT -= dt;
     if (rt.pulseT > 0) return;
     rt.pulseT = PULSE.far_s + (PULSE.near_s - PULSE.far_s) * near;
@@ -407,6 +444,7 @@ export function createSim(state) {
     }
     if (rt.mode !== 'camp' && rt.mode !== 'title') { updateBoulders(dt); updateCharges(dt); }
     if (rt.mode === 'playing') updatePulse(dt);
+    if (rt.mode === 'playing') updateHeat(dt);
   }
 
   return {
@@ -428,7 +466,13 @@ export function createSim(state) {
       rt.mode = 'descending';
       emit('descend', { to: to.y });
     },
-    closeReport() { if (rt.mode === 'reveal') { state.flags.reportSeen = true; rt.mode = 'playing'; } },
+    closeReport() {
+      if (rt.mode !== 'reveal') return;
+      state.flags[rt.revealRow === WORLD.valveRow ? 'report2Seen' : 'reportSeen'] = true;
+      rt.mode = 'playing';
+    },
+    // Back on a save whose discovery was made but whose report was never read.
+    resumeReveal(row) { rt.mode = 'reveal'; rt.revealRow = row; rt.revealT = 8; rt.anomalyRevealed = true; },
     damageOf(x, y) { return rt.dmgIndex === idx(x, y) ? rt.dmg / MATERIALS[state.cells[idx(x, y)]].hp : 0; },
     flushLift() { for (const l of rt.lift) { state.stores[l.item]++; state.funding += ECONOMY.royalty[l.item]; } rt.lift = []; },
   };

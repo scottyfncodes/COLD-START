@@ -94,7 +94,7 @@ export function createView(canvas, assets, sim) {
           break;
         }
         case 'collect':
-          fx.chips(wx(e.x), wy(e.y), MATERIALS[{ coal: M.COAL, iron: M.IRON, copper: M.COPPER }[e.item]].color, 5, { speed: 3, glow: e.item !== 'coal', size: 0.8 });
+          fx.chips(wx(e.x), wy(e.y), MATERIALS[{ coal: M.COAL, iron: M.IRON, copper: M.COPPER, tungsten: M.TUNGSTEN }[e.item]].color, 5, { speed: 3, glow: e.item !== 'coal', size: 0.8 });
           break;
         case 'land':
           digger.land(e.speed);
@@ -118,9 +118,16 @@ export function createView(canvas, assets, sim) {
         case 'drain': case 'reveal': case 'heal': case 'arrived': case 'camp': blocks.markDirty(); break;
         case 'incident': fx.kick(0.5); break;
         case 'pulse': fx.kick(0.05 + e.near * 0.12); break;
+        case 'seamLit': fx.chips(wx(e.x), wy(e.y), '#ffb347', 14, { speed: 5, glow: true, size: 0.6 }); break;
+        case 'relayPlaced':
+          blocks.markDirty();
+          fx.chips(wx(e.x) - 0.26, wy(e.y) + 0.12, '#8fe0ff', 16, { speed: 3.5, glow: true, size: 0.5 });
+          break;
+        case 'heatWarn': fx.kick(0.06 * e.level); break;
         case 'anomaly':
           fx.kick(0.3);
           energy.position.set(wx(e.x), wy(e.y) + 0.45, 1.2); energyT = 0;
+          blocks.markDirty();
           break;
         default: break;
       }
@@ -147,14 +154,16 @@ export function createView(canvas, assets, sim) {
       const wide = distanceFor(portrait ? 30 : 64);
       const plate = distanceFor(portrait ? 5.2 : 9);
       dist = THREE.MathUtils.lerp(THREE.MathUtils.lerp(follow, wide, out), plate, back);
-      lookY = THREE.MathUtils.lerp(THREE.MathUtils.lerp(py - 0.6, -WORLD.anomalyRow - (portrait ? 9 : 6), out), -WORLD.anomalyRow - 2.6, back);
+      lookY = THREE.MathUtils.lerp(THREE.MathUtils.lerp(py - 0.6, -rt.revealRow - (portrait ? 9 : 6), out), -rt.revealRow - 2.6, back);
       lift = THREE.MathUtils.lerp(1.6, 0.4, back);
     } else {
       const camp = distanceFor(portrait ? 12.5 : 22) * (portrait ? 1 : 0.92);
       dist = THREE.MathUtils.lerp(follow, camp, surfaceK);
       const ahead = mode === 'hoisting' ? 2.5 : mode === 'descending' ? -2.5 : 0;
       const surfaceY = !portrait ? 1.6 : mode === 'camp' ? -3.9 : 2.4;      // on a phone the camp sits above the requisitions sheet
-      lookY = THREE.MathUtils.lerp(py - 0.8 + ahead, surfaceY, surfaceK);
+      // near the bottom of the lease the camera looks ahead, at what is under the last of the rock
+      const peer = THREE.MathUtils.clamp((rt.py - (WORLD.valveRow - 9)) / 7, 0, 1) * 2.6;
+      lookY = THREE.MathUtils.lerp(py - 0.8 + ahead - peer, surfaceY, surfaceK);
       lift = THREE.MathUtils.lerp(1.7, 2.4, surfaceK);
       if (mode === 'camp' && !portrait) lookX = 3.2;        // leave room for the requisitions panel on the right
     }
@@ -196,7 +205,7 @@ export function createView(canvas, assets, sim) {
       blocks.update(dt, sim, time);
       digger.update(dt, sim, time);
       surface.update(dt, time, freeze, state, sim, depth01);
-      anomaly.update(time, sim.rt.mode === 'reveal' ? sim.rt.revealT : -1, !!state.flags.anomaly, cam.lookY);
+      anomaly.update(time, sim, cam.lookY);
       fx.update(dt);
 
       // charges
@@ -208,6 +217,13 @@ export function createView(canvas, assets, sim) {
       });
       const fuse = sim.rt.charges[0];
       chargeMat.emissiveIntensity = fuse ? (Math.sin(time * (10 + (1.4 - fuse.t) * 26)) > 0 ? 2.5 : 0) : 0;
+      // a lit seam is sparks, not a stick of anything
+      chargeMeshes.forEach((m, i) => {
+        const c = sim.rt.charges[i];
+        if (!c?.seam) return;
+        m.visible = false;
+        if (dt > 0 && Math.random() < 0.6) fx.chips(wx(c.x), wy(c.y), '#ffb347', 2, { speed: 4, glow: true, size: 0.5 });
+      });
       flash.intensity *= Math.exp(-dt * 12);
 
       if (energyT >= 0) {
