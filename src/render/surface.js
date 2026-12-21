@@ -14,6 +14,8 @@ const C = {
   leafWarm: new THREE.Color('#5d7046'), leafDead: new THREE.Color('#6b5a42'),
   fogWarm: new THREE.Color('#aab6c4'), fogCold: new THREE.Color('#77808c'),
   sunWarm: new THREE.Color('#ffe9cf'), sunCold: new THREE.Color('#b9c6d6'),
+  // with a new core running: what the place looks like when a planet is warm
+  groundSpring: new THREE.Color('#6f9a4e'), leafSpring: new THREE.Color('#5fa040'), fogSpring: new THREE.Color('#bcd3e6'),
   thaw: new THREE.Color('#6f7a52'),
 };
 
@@ -247,6 +249,15 @@ export function createSurface(scene, assets, fx) {
     { text: 'EST. COMPLETION: BEFORE EVERYONE FREEZES', size: 34, color: '#86d9ea', gap: 6 },
     { text: 'PLEASE FEED THE CORE', size: 50 },
   ], { stripes: true, pad: 26 });
+  // the same board once the job is done
+  const boardDoneTex = signTexture(768, 512, [
+    { text: 'PROJECT COLD START', size: 92, gap: 10 },
+    { text: 'EARTH STATUS: RUNNING', size: 50, color: '#7fe0a0' },
+    { text: 'OBJECTIVE: PLANET RESTARTED', size: 50 },
+    { text: `CORE ACCESS: ${WORLD.coreRow} M ↓`, size: 50 },
+    { text: 'COMPLETED: BEFORE EVERYONE FROZE', size: 34, color: '#86d9ea', gap: 6 },
+    { text: 'THE CORE HAS BEEN FED', size: 50 },
+  ], { stripes: true, pad: 26 });
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 2.2), new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.75 }));
   panel.position.y = 2.25; board.add(panel);
   const panelBack = box(3.36, 2.26, 0.06, '#2a3138'); panelBack.position.set(0, 2.25, -0.04); board.add(panelBack);
@@ -334,19 +345,21 @@ export function createSurface(scene, assets, fx) {
       for (const m of [sunCore, sunHaze]) m.position.set(portrait ? 88 : -62, portrait ? 1 : 10, -400);
       sunHaze.scale.setScalar(portrait ? 80 : 150);
     },
-    // freeze 0..1, state for what is built, depth01: 0 at the surface, 1 well underground
-    update(dt, time, freeze, state, sim, depth01) {
+    // freeze 0..1, state for what is built, depth01: 0 at the surface, 1 well underground,
+    // spring 0..1: how far a new core has brought the planet past where the dig found it
+    update(dt, time, freeze, state, sim, depth01, spring = 0) {
       const built = state.built;
       const visible = depth01 < 0.999;
       group.visible = visible; dome.visible = visible;
 
       // light and air
       lerpColor(C.fogWarm, C.fogCold, freeze, scene.fog.color);
+      scene.fog.color.lerp(C.fogSpring, spring);
       scene.fog.color.lerp(tmp.set('#05070a'), depth01);
-      dome.material.uniforms.uDesat.value = 0.45 + freeze * 0.5;
-      dome.material.uniforms.uDim.value = 1.0 - freeze * 0.42;
+      dome.material.uniforms.uDesat.value = 0.45 + freeze * 0.5 - spring * 0.4;
+      dome.material.uniforms.uDim.value = 1.0 - freeze * 0.42 + spring * 0.1;
       lerpColor(C.sunWarm, C.sunCold, freeze, sun.color);
-      sun.intensity = (2.3 - freeze * 1.3) * (1 - depth01);
+      sun.intensity = (2.3 - freeze * 1.3 + spring * 0.5) * (1 - depth01);
       hemi.intensity = (1.25 - freeze * 0.45) * (1 - depth01 * 0.86);
       if (!visible) return;
       sunCore.material.color.copy(sun.color); sunHaze.material.color.copy(sun.color);
@@ -355,6 +368,7 @@ export function createSurface(scene, assets, fx) {
       // ground, trees, snow cover
       const warmth = built.tap ? Math.min(1, (state.clock - (state.tapClock ?? state.clock)) / 12) : 0;
       lerpColor(C.groundWarm, C.groundCold, Math.min(1, freeze * 1.15), groundMat.color);
+      groundMat.color.lerp(C.groundSpring, spring);
       thaw.material.opacity = warmth * 0.95;
       thaw.scale.setScalar(0.01 + warmth * 7.5);
       for (const t of trees) {
@@ -362,12 +376,15 @@ export function createSurface(scene, assets, fx) {
         const bare = Math.max(0, Math.min(1, (freeze - 0.25) / 0.5));
         for (let i = 0; i < leaves.length; i++) {
           lerpColor(C.leafWarm, C.leafDead, Math.min(1, freeze * 2.2), leaves[i].material.color);
+          leaves[i].material.color.lerp(C.leafSpring, spring);
           leaves[i].scale.setScalar(1 - bare * 0.82); leaves[i].visible = bare < 0.98;
           caps[i].scale.setScalar(Math.max(0.001, Math.min(1, freeze * 1.6) * (1 - bare * 0.7)));
         }
       }
       roofSnow.scale.y = 0.2 + freeze * 2.4 * (1 - warmth); roofSnow.visible = warmth < 0.95;
-      boardSnow.scale.y = 0.3 + freeze * 2.0;
+      boardSnow.scale.y = 0.3 + freeze * 2.0; boardSnow.visible = spring < 0.3;
+      const boardMap = state.flags.started ? boardDoneTex : boardTex;
+      if (panel.material.map !== boardMap) { panel.material.map = boardMap; panel.material.needsUpdate = true; }
       islandUniform.value = Math.min(1, freeze * 1.3);
       for (const cones of islandTrees) lerpColor(tmp.set('#4d5a40'), C.groundCold, Math.min(1, freeze * 1.2), cones.material.color);
 
@@ -378,10 +395,11 @@ export function createSurface(scene, assets, fx) {
       for (const s of swells) s.scale.y = 0.5 * Math.max(0.02, 1 - freeze * 1.4);
 
       // snow fall thickens with the freeze
-      const density = 0.42 + freeze * 0.58;
+      const density = (0.42 + freeze * 0.58) * (1 - spring);        // it stops snowing
       const fall = 1.6 + freeze * 2.6, wind = 1.0 + freeze * 5.5;
       snowLayers.forEach(({ points, pos, count }, layer) => {
-        points.material.opacity = Math.min(1, 0.45 + density * 0.5 + (layer ? 0.25 : 0));
+        points.visible = density > 0.01;
+        points.material.opacity = Math.min(1, 0.45 + density * 0.5 + (layer ? 0.25 : 0)) * Math.min(1, density * 4);
         points.geometry.setDrawRange(0, Math.floor(count * density));
         const gust = layer ? 2.2 : 1;                       // near flakes cross the frame faster
         for (let i = 0; i < count; i++) {

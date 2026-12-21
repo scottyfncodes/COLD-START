@@ -2,7 +2,7 @@
 // No rendering and no DOM. update(dt, input) advances the world and returns the events that
 // happened, which the renderer, audio and UI turn into feedback.
 
-import { WORLD, FEEL, TOOLS, HAZARD, ECONOMY, PULSE, DEEP } from './config.js';
+import { WORLD, FEEL, TOOLS, HAZARD, ECONOMY, PULSE, DEEP, MANTLE } from './config.js';
 import { M, MATERIALS, isSolid, isOre } from './materials.js';
 import { packCount, packCap, lampRadius, smeltTime, ITEMS, SMELTS } from './state.js';
 import { cooled, heatTime } from './deep.js';
@@ -28,7 +28,10 @@ export function createSim(state) {
     returnPos: null,
     incident: null,           // { cause, lost, t }
     revealT: 0,
-    revealRow: WORLD.anomalyRow,   // which discovery the reveal is showing: the return line or the valve
+    revealRow: WORLD.anomalyRow,   // where the reveal is looking: the return line, the valve or the core
+    revealKey: 'line',             // which report it ends on: line | valve | core | start
+    meltT: 0, meltTick: 0, meltMoving: false,
+    melt: new Map(),               // cell index -> seconds a melt cell has been at rest in the open
     heat: 0, heatLevel: 0,    // 0..1 dose of deep-crust heat, and the warning level last raised
     anomalyRevealed: false,
     throttle: 0,
@@ -120,15 +123,20 @@ export function createSim(state) {
     }
     if (def.tier > tool.tier) {
       const inLease = tx >= 0 && tx < W;
-      const discover = (flag, row) => {
+      const discover = (flag, row, key) => {
         state.flags[flag] = true;
-        rt.mode = 'reveal'; rt.revealT = 0; rt.revealRow = row; rt.anomalyRevealed = false;
-        emit('anomaly', { x: tx, y: ty, row });
+        rt.mode = 'reveal'; rt.revealT = 0; rt.revealRow = row; rt.revealKey = key; rt.anomalyRevealed = false;
+        rt.move = null; rt.striking = false;
+        emit('anomaly', { x: tx, y: ty, row, key });
       };
       if (inLease && (mat === M.ALLOY || mat === M.HATCH) && ty >= WORLD.anomalyRow && ty < WORLD.deepRow) {
-        if (!state.flags.anomaly) { discover('anomaly', WORLD.anomalyRow); return; }
-      } else if (inLease && mat === M.ALLOY && ty >= WORLD.valveRow) {
-        if (!state.flags.valve) { discover('valve', WORLD.valveRow); return; }
+        if (!state.flags.anomaly) { discover('anomaly', WORLD.anomalyRow, 'line'); return; }
+      } else if (inLease && (mat === M.ALLOY || mat === M.MANWAY) && ty >= WORLD.valveRow && ty < WORLD.mantleRow) {
+        if (!state.flags.valve) { discover('valve', WORLD.valveRow, 'valve'); return; }
+      } else if (inLease && mat === M.ALLOY && ty >= WORLD.coreRow) {
+        if (!state.flags.core) { discover('core', WORLD.coreRow, 'core'); return; }
+        // the new core is fitted: one strike, from cold, and the planet is running again
+        if (state.built.core && !state.flags.started) { state.startClock = state.clock; discover('started', WORLD.coreRow, 'start'); return; }
       } else if (def.tier === 1) state.flags.hitRock = true;
       else if (mat === M.GRANITE) state.flags.hitGranite = true;
       else if (mat === M.PERIDOTITE) state.flags.hitSill = true;
@@ -328,6 +336,47 @@ export function createSim(state) {
     }
   }
 
+  // Melt: liquid mantle. It moves like wet sand, a metre at a time: straight down into open space, or
+  // sideways off a ledge. Wherever it stops with open air beside or above it, it sets to basalt.
+  function updateMelt(dt) {
+    const under = () => rt.mode === 'playing' && cell(Math.round(rt.px), Math.round(rt.py)) === M.MELT;
+    if (under()) { state.stats.melts++; startIncident('melt'); }
+    rt.meltT -= dt;
+    if (rt.meltT > 0) return;
+    rt.meltT = MANTLE.melt_step_s;
+    rt.meltTick++;
+    const y0 = Math.max(WORLD.mantleRow, rt.cy - MANTLE.melt_window), y1 = Math.min(WORLD.coreRow - 1, rt.cy + MANTLE.melt_window);
+    if (y1 < y0) { rt.meltMoving = false; return; }
+    const open = (x, y) => x >= 0 && x < W && y < WORLD.coreRow && cell(x, y) === M.AIR;
+    const resting = new Map(), arrived = new Set();
+    let moved = 0, at = null;
+    for (let y = y1; y >= y0; y--) {
+      for (let x = 0; x < W; x++) {
+        const i = idx(x, y);
+        if (state.cells[i] !== M.MELT || arrived.has(i)) continue;
+        let tx = x;
+        const ty = open(x, y + 1) ? y + 1 : y;
+        if (ty === y) {
+          const first = (x + y + rt.meltTick) & 1 ? 1 : -1;
+          for (const d of [first, -first]) if (open(x + d, y) && open(x + d, y + 1)) { tx = x + d; break; }
+        }
+        if (tx !== x || ty !== y) {
+          state.cells[i] = M.AIR; state.cells[idx(tx, ty)] = M.MELT;
+          arrived.add(idx(tx, ty));
+          moved++; at = { x: tx, y: ty };
+          checkBoulderAbove(x, y);
+        } else if (open(x - 1, y) || open(x + 1, y) || open(x, y - 1)) {
+          const t = (rt.melt.get(i) || 0) + MANTLE.melt_step_s;
+          if (t >= MANTLE.melt_set_s) { state.cells[i] = M.BASALT; emit('meltSet', { x, y }); } else resting.set(i, t);
+        }
+      }
+    }
+    rt.melt = resting;
+    if (moved) emit('meltFlow', { ...at, n: moved, wake: !rt.meltMoving });
+    rt.meltMoving = moved > 0;
+    if (under()) { state.stats.melts++; startIncident('melt'); }
+  }
+
   // Machines: these run in every mode but the title, so the furnace keeps working while you dig.
   function updateMachines(dt) {
     for (let i = rt.lift.length - 1; i >= 0; i--) {
@@ -379,14 +428,17 @@ export function createSim(state) {
 
   // Deep enough, the digger feels the return line knocking: slow at first, quicker the closer it is.
   function updatePulse(dt) {
-    // above the line it is the line knocking; under it, whatever is at the bottom
-    const [from, to] = rt.cy < WORLD.deepRow ? [PULSE.fromRow, WORLD.anomalyRow - 1] : [PULSE.deepFromRow, WORLD.valveRow - 1];
+    // above the line it is the line knocking; under it, the valve; under that, the old core failing to turn over
+    const core = rt.cy >= WORLD.mantleRow;
+    if (core && state.flags.started) return;
+    const [from, to] = core ? [PULSE.coreFromRow, WORLD.coreRow - 1]
+      : rt.cy < WORLD.deepRow ? [PULSE.fromRow, WORLD.anomalyRow - 1] : [PULSE.deepFromRow, WORLD.valveRow - 1];
     if (rt.cy < from) return;
     const near = Math.min(1, (rt.cy - from) / (to - from));
     rt.pulseT -= dt;
     if (rt.pulseT > 0) return;
     rt.pulseT = PULSE.far_s + (PULSE.near_s - PULSE.far_s) * near;
-    emit('pulse', { near });
+    emit('pulse', { near, core });
   }
 
   // Events raised between updates (a button that calls descend(), say) are delivered with the next one.
@@ -442,7 +494,7 @@ export function createSim(state) {
         break;
       default: break;
     }
-    if (rt.mode !== 'camp' && rt.mode !== 'title') { updateBoulders(dt); updateCharges(dt); }
+    if (rt.mode !== 'camp' && rt.mode !== 'title') { updateBoulders(dt); updateCharges(dt); updateMelt(dt); }
     if (rt.mode === 'playing') updatePulse(dt);
     if (rt.mode === 'playing') updateHeat(dt);
   }
@@ -468,11 +520,11 @@ export function createSim(state) {
     },
     closeReport() {
       if (rt.mode !== 'reveal') return;
-      state.flags[rt.revealRow === WORLD.valveRow ? 'report2Seen' : 'reportSeen'] = true;
+      state.flags[{ line: 'reportSeen', valve: 'report2Seen', core: 'report3Seen', start: 'report4Seen' }[rt.revealKey]] = true;
       rt.mode = 'playing';
     },
     // Back on a save whose discovery was made but whose report was never read.
-    resumeReveal(row) { rt.mode = 'reveal'; rt.revealRow = row; rt.revealT = 8; rt.anomalyRevealed = true; },
+    resumeReveal(row, key) { rt.mode = 'reveal'; rt.revealRow = row; rt.revealKey = key; rt.revealT = 30; rt.anomalyRevealed = true; },
     damageOf(x, y) { return rt.dmgIndex === idx(x, y) ? rt.dmg / MATERIALS[state.cells[idx(x, y)]].hp : 0; },
     flushLift() { for (const l of rt.lift) { state.stores[l.item]++; state.funding += ECONOMY.royalty[l.item]; } rt.lift = []; },
   };

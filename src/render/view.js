@@ -1,9 +1,9 @@
 // The view: owns the renderer, the scene and the camera, and turns simulation events into what you see.
 
 import * as THREE from 'three';
-import { WORLD, FEEL } from '../game/config.js';
+import { WORLD, FEEL, START } from '../game/config.js';
 import { MATERIALS, hostOf, M } from '../game/materials.js';
-import { globalTemp, freeze01 } from '../game/climate.js';
+import { globalTemp, freeze01, spring01 } from '../game/climate.js';
 import { createBlocks, wx, wy } from './blocks.js';
 import { createDigger } from './digger.js';
 import { createFx } from './fx.js';
@@ -49,7 +49,9 @@ export function createView(canvas, assets, sim) {
   let energyT = -1;
 
   const cam = { x: 0, y: 2, dist: 24, lookY: 2, aspect: 1, halfH: 8 };
-  let time = 0, quality = 1;
+  let time = 0, quality = 1, wasEnding = false;
+  // the last seconds of the cold start are watched from the surface
+  const ending = () => sim.rt.mode === 'reveal' && sim.rt.revealKey === 'start' && sim.rt.revealT >= START.cut_s;
 
   function distanceFor(width) {
     const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
@@ -94,7 +96,7 @@ export function createView(canvas, assets, sim) {
           break;
         }
         case 'collect':
-          fx.chips(wx(e.x), wy(e.y), MATERIALS[{ coal: M.COAL, iron: M.IRON, copper: M.COPPER, tungsten: M.TUNGSTEN }[e.item]].color, 5, { speed: 3, glow: e.item !== 'coal', size: 0.8 });
+          fx.chips(wx(e.x), wy(e.y), MATERIALS[{ coal: M.COAL, iron: M.IRON, copper: M.COPPER, tungsten: M.TUNGSTEN, nickel: M.NICKEL }[e.item]].color, 5, { speed: 3, glow: e.item !== 'coal', size: 0.8 });
           break;
         case 'land':
           digger.land(e.speed);
@@ -124,8 +126,14 @@ export function createView(canvas, assets, sim) {
           fx.chips(wx(e.x) - 0.26, wy(e.y) + 0.12, '#8fe0ff', 16, { speed: 3.5, glow: true, size: 0.5 });
           break;
         case 'heatWarn': fx.kick(0.06 * e.level); break;
+        case 'meltFlow':
+          blocks.markDirty();
+          fx.chips(wx(e.x), wy(e.y) + 0.3, '#ffb347', Math.min(10, 3 + e.n * 2), { speed: 3.2, glow: true, size: 0.5 });
+          if (e.wake) fx.kick(0.1);
+          break;
+        case 'meltSet': blocks.markDirty(); fx.puff(wx(e.x), wy(e.y), '#4a4350', 3, 0.9); break;
         case 'anomaly':
-          fx.kick(0.3);
+          fx.kick(e.key === 'start' ? 0.5 : 0.3);
           energy.position.set(wx(e.x), wy(e.y) + 0.45, 1.2); energyT = 0;
           blocks.markDirty();
           break;
@@ -147,6 +155,16 @@ export function createView(canvas, assets, sim) {
       dist = distanceFor(portrait ? 12.5 : 22) * (portrait ? 1 : 0.92);
       lookY = portrait ? 3.1 : 1.6; lift = 2.4;
       lookX = Math.sin(time * 0.12) * 0.25;
+    } else if (ending()) {
+      // the camp, framed as the title has it: this is where the dig started
+      dist = distanceFor(portrait ? 12.5 : 22) * (portrait ? 1 : 0.92);
+      lookY = portrait ? 4.4 : 2.4; lift = 2.4;
+    } else if (mode === 'reveal' && rt.revealKey === 'start') {
+      // the whole wheel, or as much of it as the screen will hold, while it catches
+      const out = THREE.MathUtils.smootherstep(Math.min(1, rt.revealT / 3.2), 0, 1);
+      dist = THREE.MathUtils.lerp(follow, distanceFor(portrait ? 40 : 84), out);
+      lookY = THREE.MathUtils.lerp(py - 0.6, -WORLD.coreRow - (portrait ? 30 : 19), out);
+      lift = 1.6;
     } else if (mode === 'reveal') {
       const t = rt.revealT;
       const out = THREE.MathUtils.smootherstep(Math.min(1, t / 3.4), 0, 1);
@@ -162,12 +180,16 @@ export function createView(canvas, assets, sim) {
       const ahead = mode === 'hoisting' ? 2.5 : mode === 'descending' ? -2.5 : 0;
       const surfaceY = !portrait ? 1.6 : mode === 'camp' ? -3.9 : 2.4;      // on a phone the camp sits above the requisitions sheet
       // near the bottom of the lease the camera looks ahead, at what is under the last of the rock
-      const peer = THREE.MathUtils.clamp((rt.py - (WORLD.valveRow - 9)) / 7, 0, 1) * 2.6;
+      const near = (row) => (rt.py < row ? THREE.MathUtils.clamp((rt.py - (row - 9)) / 7, 0, 1) : 0);
+      // less of it on a phone, where the objective plate would otherwise sit on the digger
+      const peer = Math.max(near(WORLD.valveRow), near(WORLD.coreRow)) * (portrait ? 1.5 : 2.6);
       lookY = THREE.MathUtils.lerp(py - 0.8 + ahead - peer, surfaceY, surfaceK);
       lift = THREE.MathUtils.lerp(1.7, 2.4, surfaceK);
       if (mode === 'camp' && !portrait) lookX = 3.2;        // leave room for the requisitions panel on the right
     }
 
+    // the cut to the surface, and the cut back, are cuts
+    if (ending() !== wasEnding) { wasEnding = ending(); snap = true; }
     const rate = snap ? 1 : 1 - Math.exp(-dt * (mode === 'hoisting' || mode === 'descending' ? 14 : mode === 'reveal' ? 3 : FEEL.camera_follow_per_s));
     cam.x += (lookX - cam.x) * rate;
     cam.lookY += (lookY - cam.lookY) * rate;
@@ -201,11 +223,12 @@ export function createView(canvas, assets, sim) {
 
       const depth01 = THREE.MathUtils.clamp((-cam.lookY - 2) / 9, 0, 1);
       blocks.setWindow(-(cam.lookY + cam.halfH + 3), -(cam.lookY - cam.halfH - 2));
-      blocks.setFreeze(freeze);
+      blocks.setFreeze(freeze); blocks.setSpring(spring01(temp));
+      const top = ending();
       blocks.update(dt, sim, time);
       digger.update(dt, sim, time);
-      surface.update(dt, time, freeze, state, sim, depth01);
-      anomaly.update(time, sim, cam.lookY);
+      surface.update(dt, time, freeze, state, sim, top ? 0 : depth01, spring01(temp));
+      anomaly.update(time, dt, sim, cam.lookY);
       fx.update(dt);
 
       // charges

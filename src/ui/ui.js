@@ -4,11 +4,11 @@
 
 import { layerAt } from '../game/materials.js';
 import { packCount, packCap, smeltTime, ITEMS, SMELTS } from '../game/state.js';
-import { globalTemp, stageOf, STAGE_NAMES, formatTemp, trend } from '../game/climate.js';
+import { globalTemp, stageName, formatTemp, trend } from '../game/climate.js';
 import { cooled } from '../game/deep.js';
 import { visibleItems, canBuy, missing, RESOURCE_NAMES } from '../game/economy.js';
 import { objective, refusal } from '../game/story.js';
-import { WORLD } from '../game/config.js';
+import { WORLD, START } from '../game/config.js';
 import { currentOrder, canFill } from '../game/orders.js';
 import { COMMENDATIONS, earnedCount, grade, allowance } from '../game/career.js';
 
@@ -28,18 +28,30 @@ const INCIDENTS = {
   charge: 'Employee stood next to own charge',
   seam: 'Employee stood next to volatile seam',
   heat: 'Employee served medium rare',
+  melt: 'Employee stood where the mantle was going',
 };
-// The two survey reports: what the reveal found, in the Bureau's words.
+// The reports: what each reveal found, in the Bureau's words.
 const REPORTS = {
-  [WORLD.anomalyRow]: {
+  line: {
     eyebrow: 'Survey report · Phase One', title: 'The Earth has a nameplate.',
     memo: 'At 120 m the lease lands on plating that is not rock, is warm, and is wider than anything the Bureau has a form for. The planet appears to be equipment. The equipment appears to be overdue for service.',
     next: 'Phase Two is the crust under it, and is pending funding. In the meantime: there is heat in that pipe, and a camp upstairs that could use it.',
   },
-  [WORLD.valveRow]: {
+  valve: {
     eyebrow: 'Survey report · Phase Two', title: 'The Earth was switched off.',
     memo: 'At 230 m: a supply line, an isolation valve, and a lock-out tag. Somebody shut the heating off to replace the core, ticked the first box on the job sheet, and has not been back. The handwheel is missing.',
-    next: 'The Bureau can make a handwheel. Opening the valve restores supply from whatever is left of the old core. Phase Three is the replacement, and is pending a core.',
+    next: 'The Bureau can make a handwheel. Opening the valve restores supply from whatever is left of the old core, and releases the manway beside it. Phase Three is under that.',
+  },
+  core: {
+    eyebrow: 'Survey report · Phase Three', title: 'The Earth takes one core.',
+    memo: 'At 298 m: the core, in its housing, spent. The figure of 6,371 km was taken from the brochure. The plate gives the type, iron and nickel, one off, and a starting procedure two words long.',
+    next: 'The Bureau has never made a core. The drawing is on the back of the plate, the furnace is lit, and the mantle is full of nickel. Form 1-A is in the catalogue.',
+  },
+  start: {
+    eyebrow: 'Completion report · Project COLD START', title: 'The Earth is running.',
+    memo: 'One core, fitted and started from cold by one employee with a thermal lance. Supply is restored. All three lines of the job sheet are now ticked. The Bureau ticked one of them.',
+    next: 'Your lease runs on: the Bureau still buys steel, and the service record still has room. The next service is due in 4.5 billion years. A reminder has been put in the diary.',
+    close: 'Carry on',
   },
 };
 const VERB = { tool: 'Requisition', gear: 'Requisition', machine: 'Build', consumable: 'Buy' };
@@ -51,7 +63,7 @@ export function createUi({ sim, view, settings, career, actions }) {
   for (const id of ['loading', 'loading-bar', 'error', 'error-title', 'error-text', 'error-retry', 'title', 'title-temp',
     'btn-start', 'btn-new', 'hud', 'depth-value', 'layer-name', 'funding-value', 'pack', 'temp-value', 'temp-stage',
     'objective', 'objective-title', 'objective-detail', 'radio', 'radio-from', 'radio-text', 'hint', 'btn-menu',
-    'btn-charge', 'charge-count', 'btn-relay', 'relay-count', 'heat', 'heat-fill', 'heat-label', 'scorch', 'report-eyebrow', 'report-title', 'report-memo', 'report-next', 'btn-hoist', 'hoist-label', 'camp', 'tab-catalogue', 'tab-log', 'tab-record', 'stores',
+    'btn-charge', 'charge-count', 'btn-relay', 'relay-count', 'heat', 'heat-fill', 'heat-label', 'scorch', 'whiteout', 'title-status', 'title-mean', 'title-arrow', 'title-core', 'report-eyebrow', 'report-title', 'report-memo', 'report-next', 'btn-hoist', 'hoist-label', 'camp', 'tab-catalogue', 'tab-log', 'tab-record', 'stores',
     'catalogue', 'log', 'record', 'title-record', 'btn-descend', 'incident', 'incident-cause', 'incident-lost', 'report', 'report-stats',
     'btn-report-close', 'menu', 'btn-sound', 'btn-music', 'btn-quit', 'btn-resume', 'btn-export', 'btn-import', 'import-file']) dom[id] = $(id);
   const hoistGlyph = dom['btn-hoist'].querySelector('.glyph');
@@ -110,11 +122,14 @@ export function createUi({ sim, view, settings, career, actions }) {
     const s = state.stores;
     const rows = [[`§${state.funding}`, 'Funding'], [s.coal, 'Coal'], [s.iron, 'Iron ore'], [s.copper, 'Copper ore']];
     const deep = state.tool >= 3;
+    const mantle = state.built.valve;
     if (deep) rows.push([s.tungsten, 'Tungsten ore']);
+    if (mantle) rows.push([s.nickel, 'Nickel ore']);
     if (state.built.furnace) {
       rows.splice(1, 0, furnaceLine());                       // the furnace sits beside the money: it is what the stores are for
       rows.push([s.steel, 'Steel'], [s.copperBar, 'Copper']);
       if (deep) rows.push([s.tungstenBar, 'Tungsten']);
+      if (mantle) rows.push([s.nickelBar, 'Nickel']);
     }
     if (state.charges) rows.push([state.charges, 'Charges']);
     if (deep) rows.push([state.relayStock, 'Relays']);
@@ -220,13 +235,15 @@ export function createUi({ sim, view, settings, career, actions }) {
 
   // ---- report ----
   function renderReport() {
-    const text = REPORTS[rt.revealRow] || REPORTS[WORLD.anomalyRow];
+    const text = REPORTS[rt.revealKey] || REPORTS.line;
     for (const key of ['eyebrow', 'title', 'memo', 'next']) setText(dom[`report-${key}`], text[key]);
+    setText(dom['btn-report-close'], text.close || 'Return to the dig');
+    const done = rt.revealKey === 'start';
     const rows = [['Depth', `${state.maxDepth} m`], ['Time on site', clock(state.clock)], ['Blocks dug', state.stats.blocks],
       ['Ore raised', state.stats.ore], ['Incidents', state.stats.incidents], ['Global mean', formatTemp(globalTemp(state))]];
     dom['report-stats'].textContent = '';
     for (const [k, v] of rows) {
-      const d = el('div'); d.append(el('dt', null, k), el('dd', k === 'Global mean' ? 'cold' : null, String(v)));
+      const d = el('div'); d.append(el('dt', null, k), el('dd', k !== 'Global mean' ? null : done ? 'ok' : 'cold', String(v)));
       dom['report-stats'].append(d);
     }
   }
@@ -303,6 +320,12 @@ export function createUi({ sim, view, settings, career, actions }) {
       show(dom.loading, false);
       setText(dom['btn-start'], hasSave ? `Resume dig · ${state.maxDepth} m` : 'Begin dig');
       setText(dom['btn-new'], state.built.tap ? 'Sign a new lease' : 'Abandon this dig and start a new one');
+      // the file on the planet: what it says depends on how far this lease has got
+      const running = !!state.flags.started;
+      setText(dom['title-status'], running ? 'Running' : 'Critical');
+      dom['title-status'].className = running ? 'ok' : 'warn';
+      dom['title-mean'].className = state.built.valve ? 'ok' : 'cold';
+      setText(dom['title-core'], state.flags.core ? `${WORLD.coreRow} m ↓` : '6,371 km ↓');
       show(dom['btn-new'], hasSave);
       const n = earnedCount(career);
       show(dom['title-record'], career.leases > 0);
@@ -331,7 +354,7 @@ export function createUi({ sim, view, settings, career, actions }) {
             dom['btn-hoist'].classList.remove('pulse'); void dom['btn-hoist'].offsetWidth; dom['btn-hoist'].classList.add('pulse');
             break;
           case 'packRefuse': hint('Pack full. Hoist to unload.'); break;
-          case 'clank': hint(refusal(e.mat, e.need, state)); break;
+          case 'clank': hint(refusal(e.mat, e.need, state, e.y)); break;
           case 'water': hint(state.built.pump ? 'Flooded. The pump is working on it.' : 'Flooded. Needs the dewatering pump.'); break;
           case 'boundary': hint('Edge of the lease. The Bureau rented seven metres.'); break;
           case 'depth': {
@@ -343,6 +366,7 @@ export function createUi({ sim, view, settings, career, actions }) {
           case 'relayNone': hint('No relays carried. They are in the catalogue.', 3); break;
           case 'heatWarn': hint(e.level > 1 ? 'Too hot. Get back to cooled rock, or place a relay.' : 'Uncooled rock. Heat is building.', 3); break;
           case 'seamLit': hint('Volatile seam lit. Stand clear.', 1.6); break;
+          case 'meltFlow': if (e.wake) hint('Melt is moving. Do not be under it.', 2.4); break;
           case 'closeCall': hint(`Near miss logged. Hazard pay §${e.pay}.`, 3); break;
           case 'unload': hint(`Unloaded ${e.total} to stores. Royalty §${e.royalty}.`, 2.2); break;
           case 'incident':
@@ -369,7 +393,12 @@ export function createUi({ sim, view, settings, career, actions }) {
         if (camp) dom['btn-descend'].focus({ preventScroll: true });
       }
       show(dom.incident, mode === 'incident');
-      const report = mode === 'reveal' && rt.revealT >= 8;
+      const report = mode === 'reveal' && rt.revealT >= (rt.revealKey === 'start' ? START.report_s : 8);
+      // the cold start: white on the way up from the core, clearing over the camp
+      const t = mode === 'reveal' && rt.revealKey === 'start' ? rt.revealT : -1;
+      const white = t < 0 ? 0 : t < START.cut_s ? Math.max(0, 1 - (START.cut_s - t) / 1.1) : Math.max(0, 1 - (t - START.cut_s - 0.3) / 2.2);
+      show(dom.whiteout, white > 0);
+      if (white > 0) dom.whiteout.style.opacity = String(Math.min(1, white));
       if (report !== dom.report.hasAttribute('data-open')) {
         if (report) renderReport();
         dom.report.toggleAttribute('data-open', report); show(dom.report, report);
@@ -382,6 +411,7 @@ export function createUi({ sim, view, settings, career, actions }) {
         titleT += dt;
         const c = temp + trend(state) * (titleT / 60);
         setText(dom['title-temp'], `${c < 0 ? '−' : ''}${Math.abs(c).toFixed(3)}°C`);
+        setText(dom['title-arrow'], trend(state) > 0 ? '▲' : trend(state) < 0 ? '▼' : '');
         return;
       }
 
@@ -397,7 +427,7 @@ export function createUi({ sim, view, settings, career, actions }) {
       setText(dom['funding-value'], String(Math.round(shownFunding)));
       renderPack();
       setText(dom['temp-value'], formatTemp(temp));
-      setText(dom['temp-stage'], `${STAGE_NAMES[stageOf(temp)]} ${state.built.valve ? '▲' : state.built.tap ? '▾' : '▼'}`);
+      setText(dom['temp-stage'], `${stageName(temp)} ${trend(state) === 0 ? '' : state.built.valve ? '▲' : state.built.tap ? '▾' : '▼'}`.trim());
       dom['temp-value'].parentElement.parentElement.classList.toggle('warming', state.built.valve);
 
       const obj = objective(state);

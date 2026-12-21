@@ -16,7 +16,11 @@ export const wy = (row) => -(row + 0.5);
 
 const tint = MATERIALS.map((m) => new THREE.Color(m.color || '#000000'));
 const COOL = new THREE.Color('#2c6f8f'), HOT = new THREE.Color('#a8321a');
-const inLine = (row) => row >= WORLD.anomalyRow && row < WORLD.deepRow;
+const EMBER = new THREE.Color(0.62, 0.13, 0.02);
+// Inside the return line and the supply line only one column is cells: the hatch, and the manway.
+// The rest of each is drawn as one piece. Returns that column, or -1 outside both lines.
+const lineColumn = (row) => (row >= WORLD.anomalyRow && row < WORLD.deepRow ? WORLD.hatchX : row >= WORLD.valveRow && row < WORLD.mantleRow ? WORLD.manX : -1);
+const inLine = (row) => lineColumn(row) >= 0;
 const _m = new THREE.Matrix4(), _c = new THREE.Color(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1);
 
 // scale: how much of the tile one 1 m cell shows (sand is fine-rippled, so soil shows less of it and reads as strata)
@@ -112,10 +116,16 @@ export function createBlocks(scene, assets, state) {
     [M.COPPER]: mesh(nuggets, new THREE.MeshStandardMaterial({ color: '#35c2a2', roughness: 0.35, metalness: 0.6, flatShading: true, emissive: '#06362c', emissiveIntensity: 0.7 }), 200),
     [M.CURIO]: mesh(nuggets, new THREE.MeshStandardMaterial({ color: '#efe2c0', roughness: 0.6, metalness: 0.1, flatShading: true, emissive: '#57462a', emissiveIntensity: 0.8 }), 16),
     [M.TUNGSTEN]: mesh(nuggets, new THREE.MeshStandardMaterial({ color: '#dfe6ff', roughness: 0.18, metalness: 0.9, flatShading: true, emissive: '#3a4a90', emissiveIntensity: 0.9 }), 120),
+    [M.NICKEL]: mesh(nuggets, new THREE.MeshStandardMaterial({ color: '#f2d25a', roughness: 0.28, metalness: 0.85, flatShading: true, emissive: '#6a4a08', emissiveIntensity: 0.9 }), 120),
     [M.VOLATILE]: mesh(fissureGeometry(), new THREE.MeshStandardMaterial({ color: '#fff0c0', roughness: 0.6, metalness: 0, emissive: '#ff6a12', emissiveIntensity: 3 }), 60),
   };
   const seamMat = ore[M.VOLATILE].material;
   const hatch = mesh(box, new THREE.MeshStandardMaterial({ map: platingTexture(), color: '#e8d6a8', roughness: 0.4, metalness: 0.8 }), 16);
+  // melt: liquid rock, bright enough to see by. It lights the rock around the nearest of it.
+  const meltMat = perCellUv(new THREE.MeshStandardMaterial({ color: '#7a1c04', roughness: 0.5, metalness: 0, emissive: '#ff5a0a', emissiveMap: assets.stoneColor, emissiveIntensity: 2.4 }));
+  const melt = mesh(new THREE.BoxGeometry(1, 1, 0.98), meltMat, 160);
+  const meltGlow = new THREE.PointLight('#ff7a2a', 0, 9, 1.6);
+  group.add(meltGlow);
   const relayGeo = mergeGeometries([new THREE.BoxGeometry(0.3, 0.42, 0.16), new THREE.TorusGeometry(0.1, 0.025, 6, 14).translate(0, 0.04, 0.09)]);
   const relayMat = new THREE.MeshStandardMaterial({ color: '#9fd8ee', roughness: 0.35, metalness: 0.6, emissive: '#35b8ff', emissiveIntensity: 1.2 });
   const relays = mesh(relayGeo, relayMat, 64);
@@ -132,7 +142,7 @@ export function createBlocks(scene, assets, state) {
   const sideTex = sideRockTexture();
   const SIDE = 60;
   // two stretches: the crust above the return line, and the hotter crust between it and the supply line
-  const STRETCHES = [[0, WORLD.anomalyRow, '#ffffff'], [WORLD.deepRow, WORLD.valveRow, '#ffb9a2']];
+  const STRETCHES = [[0, WORLD.anomalyRow, '#ffffff'], [WORLD.deepRow, WORLD.valveRow, '#ffb9a2'], [WORLD.mantleRow, WORLD.coreRow, '#9a8fe0']];
   for (const [from, to, colour] of STRETCHES) {
     for (const dir of [-1, 1]) {
       const tex = sideTex.clone(); tex.needsUpdate = true; tex.repeat.set(SIDE, to - from);
@@ -151,9 +161,9 @@ export function createBlocks(scene, assets, state) {
     }
   }
   // Depth plates on the left boundary, every ten metres, and the occasional notice.
-  const notices = { 5: ['LEASE BOUNDARY', 'DIGGING BEYOND THIS LINE', 'REQUIRES FORM 27-B'], 44: ['YOU ARE HERE.', 'THE CORE IS NOT.'], 77: ['CAUTION', 'GEOLOGY'], 133: ['NO MAP', 'BEYOND THIS POINT'], 181: ['CAUTION', 'STILL GEOLOGY'] };
+  const notices = { 5: ['LEASE BOUNDARY', 'DIGGING BEYOND THIS LINE', 'REQUIRES FORM 27-B'], 44: ['YOU ARE HERE.', 'THE CORE IS NOT.'], 77: ['CAUTION', 'GEOLOGY'], 133: ['NO MAP', 'BEYOND THIS POINT'], 181: ['CAUTION', 'STILL GEOLOGY'], 244: ['CAUTION', 'GEOLOGY, LIQUID'], 291: ['YOU ARE HERE.', 'SO IS THE CORE.'] };
   const depthPlates = [], noticePlates = [];
-  for (let row = 10; row < WORLD.valveRow; row += 10) {
+  for (let row = 10; row < WORLD.coreRow; row += 10) {
     if (inLine(row)) continue;
     const tex = signTexture(256, 96, [{ text: `−${row} M`, size: 58 }], { pad: 12, align: 'center' });
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.56), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }));
@@ -199,20 +209,23 @@ export function createBlocks(scene, assets, state) {
 
   function rebuild() {
     dirty = false;
-    const all = [rock, soft, dark, back, boulders, water, snow, lamps, hatch, relays, ...Object.values(ore)];
+    const all = [rock, soft, dark, back, boulders, water, snow, lamps, hatch, relays, melt, ...Object.values(ore)];
+    let glowAt = null, glowD = Infinity;
+    const mid = (rowTop + rowBottom) / 2;
     for (const im of all) im.count = 0;
     slot.clear();
     const cells = state.cells, seen = state.seen;
-    const y0 = Math.max(0, rowTop), y1 = Math.min(WORLD.valveRow - 1, rowBottom);
+    const y0 = Math.max(0, rowTop), y1 = Math.min(WORLD.coreRow - 1, rowBottom);
     for (let row = y0; row <= y1; row++) {
       const host = hostOf(row);
-      const line = inLine(row), deep = row >= WORLD.deepRow, cool = deep && cooled(state, row);
+      const column = lineColumn(row), deep = row >= WORLD.deepRow, cool = deep && cooled(state, row);
       for (let x = 0; x < W; x++) {
-        if (line && x !== WORLD.hatchX) continue;             // the return line is drawn as one piece; only the hatch is cells
+        if (column >= 0 && x !== column) continue;            // a line is drawn as one piece; only its hatch is cells
         const i = row * W + x, mat = cells[i], X = wx(x), Y = wy(row);
         const lit = seen[i] === 1;
         if (!lit) {
-          _c.copy(tint[host]).multiplyScalar(0.13);
+          // rock nobody has surveyed is dark; melt in it shows as a dull ember all the same
+          if (mat === M.MELT) _c.copy(EMBER); else _c.copy(tint[host]).multiplyScalar(0.13);
           slot.set(i, { mesh: dark, id: put(dark, X, Y, 0, _c), x: X, y: Y });
           continue;
         }
@@ -234,7 +247,14 @@ export function createBlocks(scene, assets, state) {
           slot.set(i, { mesh: boulders, id: put(boulders, X, Y, 0), x: X, y: Y });
           continue;
         }
-        if (mat === M.HATCH) { slot.set(i, { mesh: hatch, id: put(hatch, X, Y, 0), x: X, y: Y }); continue; }
+        if (mat === M.HATCH || mat === M.MANWAY) { slot.set(i, { mesh: hatch, id: put(hatch, X, Y, 0), x: X, y: Y }); continue; }
+        if (mat === M.MELT) {
+          const v = 0.85 + (((x * 31 + row * 57) % 11) / 11) * 0.3;
+          put(melt, X, Y, 0, _c.setScalar(v));
+          const d = Math.abs(row - mid);
+          if (d < glowD) { glowD = d; glowAt = [X, Y]; }
+          continue;
+        }
         const def = MATERIALS[mat];
         const isOre = ore[mat] !== undefined;
         const body = isOre ? MATERIALS[mat === M.COAL && row < WORLD.rockRow ? M.SOIL : host] : def;
@@ -247,6 +267,8 @@ export function createBlocks(scene, assets, state) {
         if (row === 0) { _p.set(X, 0, 0); _s.set(1, 0.5 + freeze * 2.2, 1); _m.compose(_p, _q.identity(), _s); snow.setMatrixAt(snow.count++, _m); }
       }
     }
+    meltGlow.visible = !!glowAt;
+    if (glowAt) meltGlow.position.set(glowAt[0], glowAt[1], 1.4);
     for (const r of state.relays) if (r.y >= y0 && r.y <= y1) put(relays, wx(r.x) - 0.26, wy(r.y) + 0.12, -0.4);
     // the main shaft: how far the cable hangs, and a lamp every 8 m
     shaftBottom = -1;
@@ -285,6 +307,8 @@ export function createBlocks(scene, assets, state) {
       top = Math.floor(top) - 2; bottom = Math.ceil(bottom) + 2;
       if (top !== rowTop || bottom !== rowBottom) { rowTop = top; rowBottom = bottom; dirty = true; }
     },
+    // with a new core running the strip of snow along the top of the lease is grass
+    setSpring(s) { snow.material.color.set('#e8eef0').lerp(_c.set('#6f9a4e'), s); },
     setFreeze(f) { if (Math.abs(f - freeze) > 0.04) { freeze = f; dirty = true; } },
     strike(x, y) { recoil.set(y * W + x, 0); },
     update(dt, sim, time) {
@@ -331,6 +355,8 @@ export function createBlocks(scene, assets, state) {
 
       waterMat.emissiveIntensity = 0.7 + Math.sin(time * 1.7) * 0.15;
       seamMat.emissiveIntensity = 2.6 + Math.sin(time * 6.5) * 1.4;
+      meltMat.emissiveIntensity = 3.0 + Math.sin(time * 2.3) * 0.6;
+      meltGlow.intensity = 26 + Math.sin(time * 2.3) * 6;
       relayMat.emissiveIntensity = 1.1 + Math.sin(time * 3.1) * 0.25;
       pumpPipe.visible = state.built.pump;
       tapPipe.visible = state.built.tap;

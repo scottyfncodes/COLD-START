@@ -57,9 +57,9 @@
     </div>
     <div class="title-foot">
       <dl class="status">
-        <div><dt>Earth status</dt><dd class="warn">Critical</dd></div>
-        <div><dt>Global mean</dt><dd class="cold"><span id="title-temp">4.0°C</span> ▼</dd></div>
-        <div><dt>Core access</dt><dd>6,371 km ↓</dd></div>
+        <div><dt>Earth status</dt><dd class="warn" id="title-status">Critical</dd></div>
+        <div><dt>Global mean</dt><dd class="cold" id="title-mean"><span id="title-temp">4.0°C</span> <span id="title-arrow">▼</span></dd></div>
+        <div><dt>Core access</dt><dd id="title-core">6,371 km ↓</dd></div>
       </dl>
       <button id="btn-start" class="btn primary big" type="button">Begin dig</button>
       <button id="btn-new" class="btn text" type="button" hidden>Abandon this dig and start a new one</button>
@@ -151,7 +151,7 @@
     </div>
   </section>
 
-  <!-- Phase One report -->
+  <!-- Survey and completion reports -->
   <section id="report" class="overlay center scrim" hidden>
     <div class="plate report-plate">
       <p class="eyebrow" id="report-eyebrow">Survey report · Phase One</p>
@@ -162,6 +162,9 @@
       <button id="btn-report-close" class="btn primary big" type="button">Return to the dig</button>
     </div>
   </section>
+
+  <!-- The cold start: the screen goes white on the way from the core to the surface -->
+  <div id="whiteout" hidden aria-hidden="true"></div>
 
   <!-- Menu -->
   <section id="menu" class="overlay center scrim" hidden>
@@ -175,7 +178,7 @@
       <input id="import-file" type="file" accept="application/json,.json" hidden aria-label="Dig file to import">
       <button id="btn-quit" class="btn row" type="button">Save and return to title</button>
       <button id="btn-resume" class="btn primary big" type="button">Resume</button>
-      <p class="credit">COLD START · Phases One and Two · <a data-haveanapp href="https://haveanapp.com" target="_blank" rel="noopener">by HaveAnApp</a></p>
+      <p class="credit">COLD START · Phases One to Three · <a data-haveanapp href="https://haveanapp.com" target="_blank" rel="noopener">by HaveAnApp</a></p>
     </div>
   </section>
 </main>

@@ -14,6 +14,7 @@ export function cooled(state, row) {
 
 // Seconds a digger lasts in uncooled rock at this row.
 export function heatTime(state, row) {
+  // the mantle is as hot as the bottom of the deep crust, and no hotter: it has other ways of ending a shift
   const k = Math.max(0, Math.min(1, (row - WORLD.deepRow) / (WORLD.valveRow - WORLD.deepRow)));
   return (DEEP.heat_s + (DEEP.heat_bottom_s - DEEP.heat_s) * k) * (state.suit ? DEEP.suit_factor : 1);
 }

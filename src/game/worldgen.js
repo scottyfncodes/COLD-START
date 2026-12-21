@@ -1,7 +1,8 @@
-// Seeded generation of the lease: a 7 m wide column from the surface, through the return line, to the valve.
+// Seeded generation of the lease: a 7 m wide column from the surface, through the return line and the
+// supply line, to the core.
 // Pure: no rendering, no storage. generate(seed) always returns the same cells for the same seed.
 
-import { WORLD } from './config.js';
+import { WORLD, MANTLE } from './config.js';
 import { M, hostOf } from './materials.js';
 import { mulberry32, noise2 } from './rng.js';
 
@@ -15,11 +16,18 @@ function reserved(y) {
     || (y >= WORLD.aquifer[0] - 1 && y <= WORLD.aquifer[1] + 1)
     || (y >= WORLD.anomalyRow - 1 && y <= WORLD.deepRow)
     || (y >= WORLD.sill[0] - 1 && y <= WORLD.sill[1] + 1)
-    || y >= WORLD.valveRow - 1;
+    || (y >= WORLD.valveRow - 1 && y <= WORLD.mantleRow)
+    || y >= WORLD.coreRow - 1;
 }
 
 function baseCell(x, y, seed) {
-  if (y >= WORLD.valveRow) return M.ALLOY;
+  if (y >= WORLD.coreRow) return M.ALLOY;
+  if (y >= WORLD.mantleRow) {
+    const n = noise2(x * 0.55, y * 0.42, seed);
+    if (y < WORLD.mantleMid) return n > 0.78 ? M.GRANULITE : M.ECLOGITE;
+    return n > 0.76 ? M.ECLOGITE : M.BRIDGMANITE;
+  }
+  if (y >= WORLD.valveRow) return x === WORLD.manX ? M.MANWAY : M.ALLOY;
   if (y >= WORLD.anomalyRow && y < WORLD.deepRow) return x === WORLD.hatchX ? M.HATCH : M.ALLOY;
   if (y >= WORLD.deepRow) {
     const n = noise2(x * 0.55, y * 0.42, seed);
@@ -57,7 +65,7 @@ function vein(cells, rnd, ore, rowFrom, rowTo, length) {
   for (let step = 0; step < length * 4 && placed < length; step++) {
     if (x >= 0 && x < W && y >= rowFrom && y <= rowTo && !reserved(y)) {
       const c = cells[idx(x, y)];
-      if (c !== M.AIR && c !== ore && c !== M.WATER && c !== M.ALLOY && c !== M.CURIO && c !== M.COAL && c !== M.IRON && c !== M.COPPER && c !== M.TUNGSTEN && c !== M.VOLATILE) {
+      if (c !== M.AIR && c !== ore && c !== M.WATER && c !== M.ALLOY && c !== M.CURIO && c !== M.COAL && c !== M.IRON && c !== M.COPPER && c !== M.TUNGSTEN && c !== M.VOLATILE && c !== M.NICKEL && c !== M.MELT) {
         cells[idx(x, y)] = ore;
         placed++;
       }
@@ -88,14 +96,14 @@ function boulder(cells, rnd, rowFrom, rowTo) {
     const y = rowFrom + Math.floor(rnd() * (rowTo - rowFrom + 1));
     if (reserved(y) || reserved(y + 1)) continue;
     const here = cells[idx(x, y)], below = cells[idx(x, y + 1)];
-    const ordinary = (c) => c === M.LIMESTONE || c === M.SANDSTONE || c === M.SHALE || c === M.BASALT || c === M.GABBRO || c === M.GRANULITE;
+    const ordinary = (c) => c === M.LIMESTONE || c === M.SANDSTONE || c === M.SHALE || c === M.BASALT || c === M.GABBRO || c === M.GRANULITE || c === M.ECLOGITE || c === M.BRIDGMANITE;
     if (ordinary(here) && ordinary(below)) { cells[idx(x, y)] = M.BOULDER; return true; }
   }
   return false;
 }
 
 // Rows where something that is not rock waits in the rock. The order matches CURIOS in story.js.
-export const CURIO_ROWS = [7, 22, 38, 62, 98, 151, 206];
+export const CURIO_ROWS = [7, 22, 38, 62, 98, 151, 206, 252, 284];
 
 // Volatile seams sit alone in ordinary deep rock, never two side by side at the start.
 function seam(cells, rnd, rowFrom, rowTo) {
@@ -104,12 +112,37 @@ function seam(cells, rnd, rowFrom, rowTo) {
     const y = rowFrom + Math.floor(rnd() * (rowTo - rowFrom + 1));
     if (reserved(y)) continue;
     const c = cells[idx(x, y)];
-    if (c !== M.GABBRO && c !== M.GRANULITE) continue;
+    if (c !== M.GABBRO && c !== M.GRANULITE && c !== M.ECLOGITE && c !== M.BRIDGMANITE) continue;
     if ((x > 0 && cells[idx(x - 1, y)] === M.VOLATILE) || (x < W - 1 && cells[idx(x + 1, y)] === M.VOLATILE)) continue;
     cells[idx(x, y)] = M.VOLATILE;
     return true;
   }
   return false;
+}
+
+// A pocket of melt: a small blob sealed in ordinary mantle rock. It never touches open air (it would
+// have run already) and never takes more than part of a row, so there is always rock to go round it in.
+function pocket(cells, rnd, rowFrom, rowTo) {
+  const cx = Math.floor(rnd() * W), cy = rowFrom + Math.floor(rnd() * (rowTo - rowFrom + 1));
+  const rx = 0.7 + rnd() * 1.1, ry = 0.6 + rnd() * 0.7;
+  const air = (x, y) => x >= 0 && x < W && cells[idx(x, y)] === M.AIR;
+  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
+    if (y < rowFrom || y > rowTo || reserved(y)) continue;
+    for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+      if (x < 0 || x >= W || ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 > 1) continue;
+      const c = cells[idx(x, y)];
+      if (c !== M.ECLOGITE && c !== M.BRIDGMANITE && c !== M.GRANULITE) continue;
+      if (air(x - 1, y) || air(x + 1, y) || air(x, y - 1) || air(x, y + 1)) continue;
+      let inRow = 0;
+      for (let k = 0; k < W; k++) if (cells[idx(k, y)] === M.MELT) inRow++;
+      if (inRow < MANTLE.melt_row_max) cells[idx(x, y)] = M.MELT;
+    }
+  }
+}
+
+// The valve's interlock: with the valve open, the manway down through the supply line stands open.
+export function openManway(cells) {
+  for (let y = WORLD.valveRow; y < WORLD.mantleRow; y++) cells[idx(WORLD.manX, y)] = M.AIR;
 }
 
 export function generate(seed) {
@@ -154,9 +187,26 @@ export function generate(seed) {
   for (let i = 0; i < 9; i++) boulder(cells, deep, lowA, lowB);
   for (let i = 0; i < 9; i++) seam(cells, deep, upA + 4, upB);
   for (let i = 0; i < 16; i++) seam(cells, deep, lowA, lowB);
-  // a deep cave may have opened where a curio was waiting, or under a boulder: put both right
+  // The mantle, from a stream of its own again: the crust above it never changes for a seed.
+  const mantle = mulberry32(seed ^ 0x6b1d3c55);
+  const [mA, mB] = [WORLD.mantleRow + 3, WORLD.mantleMid - 1], [nA, nB] = [WORLD.mantleMid, WORLD.coreRow - 3];
+  for (let i = 0; i < 3; i++) cave(cells, mantle, mA + 2, mB);
+  for (let i = 0; i < 3; i++) cave(cells, mantle, nA, nB);
+  for (let i = 0; i < 4; i++) vein(cells, mantle, M.NICKEL, mA, mB, 4);      // the new core is iron and nickel
+  for (let i = 0; i < 5; i++) vein(cells, mantle, M.NICKEL, nA, nB, 4);
+  for (const [a, b] of [[mA, mB], [nA, nB]]) {
+    for (let i = 0; i < 2; i++) vein(cells, mantle, M.IRON, a, b, 4);
+    for (let i = 0; i < 3; i++) vein(cells, mantle, M.COPPER, a, b, 3);         // relays again
+    for (let i = 0; i < 2; i++) vein(cells, mantle, M.COAL, a, b, 3);
+    for (let i = 0; i < 2; i++) vein(cells, mantle, M.TUNGSTEN, a, b, 3);
+    for (let i = 0; i < 4; i++) boulder(cells, mantle, a, b);
+    for (let i = 0; i < 5; i++) seam(cells, mantle, a, b);
+  }
+  for (let i = 0; i < 7; i++) pocket(cells, mantle, mA + 1, mB);
+  for (let i = 0; i < 10; i++) pocket(cells, mantle, nA, nB);
+  // a cave may have opened where a curio was waiting, or under a boulder: put both right
   for (const i of curios) cells[i] = M.CURIO;
-  for (let y = WORLD.deepRow; y < WORLD.valveRow - 1; y++) {
+  for (let y = WORLD.deepRow; y < WORLD.coreRow - 1; y++) {
     for (let x = 0; x < W; x++) if (cells[idx(x, y)] === M.BOULDER && cells[idx(x, y + 1)] === M.AIR) cells[idx(x, y)] = hostOf(y);
   }
   return cells;

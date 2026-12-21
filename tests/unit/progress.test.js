@@ -93,10 +93,10 @@ test('with the drill the Bureau asks for copper as well as steel, and never more
   assert.equal(s.stores.steel + s.stores.copperBar, 0);
 });
 
-test('once the valve is open the objective is the open purchase order', () => {
+test('once the core is running the objective is the open purchase order', () => {
   const s = newState(4); s.built.furnace = true; s.built.tap = true; s.tapClock = 600; s.stores.steel = 2;
   assert.match(objective(s).title, /thermal lance/);
-  s.tool = 4; s.built.valve = true; s.valveClock = 900;
+  s.tool = 4; s.built.valve = true; s.valveClock = 900; s.built.core = true; s.flags.started = true; s.startClock = 1200;
   const o = objective(s);
   assert.match(o.title, /^Purchase order No\. 1$/);
   assert.match(o.detail, /Steel 2\/3 · pays §84/);
@@ -153,9 +153,14 @@ test('a finished lease is counted once, and commendations accumulate across leas
   // the valve is the same lease carried further: it adds commendations, not another lease
   clean.built.valve = true; clean.valveClock = 30 * 60;
   assert.deepEqual(fileLease(career, clean).map((c) => c.id).sort(), ['phase2', 'rare']);
+  assert.deepEqual([career.leases, earnedCount(career)], [2, 9]);
+  assert.equal(grade(career), 'Excavator Emeritus');
+  // and so is the core
+  clean.built.core = true; clean.flags.started = true; clean.startClock = 50 * 60;
+  assert.deepEqual(fileLease(career, clean).map((c) => c.id).sort(), ['dry', 'phase3']);
   assert.deepEqual([career.leases, earnedCount(career)], [2, COMMENDATIONS.length]);
   assert.equal(allowance(career), COMMENDATIONS.length * ALLOWANCE_PER_COMMENDATION);
-  assert.equal(grade(career), 'Excavator Emeritus');
+  assert.equal(grade(career), 'Excavator of Record');
 });
 
 test('a service record read back from storage is validated', () => {

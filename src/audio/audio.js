@@ -67,9 +67,10 @@ export function createAudio(settings) {
   }
 
   // A filtered noise burst with an optional pitched body: the raw material of every strike.
-  function burst({ type = 'lowpass', freq = 800, q = 1, dur = 0.12, volume = 0.5, tone = 0, toneDur = 0.08, toneVol = 0.3, sweep = 1 }) {
+  // delay: seconds from now, for sounds that are part of a sequence
+  function burst({ type = 'lowpass', freq = 800, q = 1, dur = 0.12, volume = 0.5, tone = 0, toneDur = 0.08, toneVol = 0.3, sweep = 1, toneSweep = 0.6, delay = 0 }) {
     if (!ctx) return;
-    const t = ctx.currentTime;
+    const t = ctx.currentTime + delay;
     const src = ctx.createBufferSource(); src.buffer = noise; src.loop = true;
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
     if (sweep !== 1) f.frequency.exponentialRampToValueAtTime(Math.max(40, freq * sweep), t + dur);
@@ -78,7 +79,7 @@ export function createAudio(settings) {
     src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.02);
     if (tone) {
       const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(tone, t);
-      o.frequency.exponentialRampToValueAtTime(tone * 0.6, t + toneDur);
+      o.frequency.exponentialRampToValueAtTime(tone * toneSweep, t + toneDur);
       const og = ctx.createGain(); og.gain.setValueAtTime(toneVol, t); og.gain.exponentialRampToValueAtTime(0.001, t + toneDur);
       o.connect(og); og.connect(sfx); o.start(t); o.stop(t + toneDur + 0.02);
     }
@@ -102,6 +103,22 @@ export function createAudio(settings) {
   function clank() {
     burst({ type: 'bandpass', freq: vary(3400), q: 6, dur: 0.09, volume: 0.35, tone: vary(2100), toneDur: 0.22, toneVol: 0.2 });
     burst({ type: 'bandpass', freq: vary(5200), q: 8, dur: 0.14, volume: 0.15 });
+  }
+
+  // A big engine turning over: two short low growls. The old core does this on its own, and the new
+  // one does it twice before it catches.
+  function turnOver(delay = 0, volume = 0.5) {
+    for (const d of [0, 0.2]) burst({ freq: 150, dur: 0.17, volume: volume * 0.6, tone: 52, toneDur: 0.18, toneVol: volume, toneSweep: 1.25, delay: delay + d });
+  }
+
+  // The cold start, timed to the picture: it turns over twice, catches, runs up, and is left running.
+  function coldStart() {
+    clank();
+    turnOver(0.7, 0.7); turnOver(1.5, 0.8);
+    burst({ freq: 200, dur: 0.5, volume: 0.6, tone: 60, toneDur: 0.5, toneVol: 0.9, toneSweep: 1.6, delay: 2.4 });        // it catches
+    burst({ freq: 300, dur: 4, volume: 0.35, tone: 55, toneDur: 4.2, toneVol: 0.8, toneSweep: 4, sweep: 6, delay: 2.6 }); // and runs up
+    for (let i = 0; i < 4; i++) burst({ type: 'bandpass', freq: 900 + i * 300, q: 6, dur: 0.5, volume: 0.16, tone: 330 * 2 ** (i / 3), toneDur: 0.9, toneVol: 0.22, toneSweep: 1, delay: 2.8 + i * 0.5 });
+    setTimeout(() => play('powerup', { volume: 0.6, rate: 0.6 }), 2400);
   }
 
   function updateDrill() {
@@ -166,8 +183,10 @@ export function createAudio(settings) {
           case 'unload': play('coin', { volume: 0.5, rate: 0.7 }); break;
           case 'smelted': if (e.audible) burst({ type: 'bandpass', freq: 2200, q: 5, dur: 0.3, volume: 0.2, tone: 1200, toneDur: 0.3, toneVol: 0.12 }); break;
           case 'incident': play('explosion', { volume: 0.7, rate: 0.6 }); break;
-          case 'anomaly': clank(); burst({ freq: 120, dur: 2.5, volume: 0.5, tone: 48, toneDur: 3, toneVol: 0.7, sweep: 0.9 }); break;
-          case 'pulse': burst({ freq: 90, dur: 0.5, volume: 0.25 + e.near * 0.4, tone: 44 - e.near * 8, toneDur: 0.7, toneVol: 0.5 + e.near * 0.4, sweep: 0.6 }); break;
+          case 'anomaly': if (e.key === 'start') { coldStart(); break; } clank(); burst({ freq: 120, dur: 2.5, volume: 0.5, tone: 48, toneDur: 3, toneVol: 0.7, sweep: 0.9 }); break;
+          case 'pulse': if (e.core) { turnOver(0, 0.3 + e.near * 0.5); break; } burst({ freq: 90, dur: 0.5, volume: 0.25 + e.near * 0.4, tone: 44 - e.near * 8, toneDur: 0.7, toneVol: 0.5 + e.near * 0.4, sweep: 0.6 }); break;
+          case 'meltFlow': if (e.wake) burst({ type: 'bandpass', freq: 700, q: 1.2, dur: 0.9, volume: 0.32, sweep: 0.5, tone: 90, toneDur: 0.5, toneVol: 0.3 }); break;
+          case 'meltSet': burst({ type: 'highpass', freq: 2400, dur: 0.35, volume: 0.12, sweep: 0.4 }); break;
           case 'seamLit': burst({ type: 'highpass', freq: 3000, dur: 0.85, volume: 0.3, sweep: 2.2 }); break;
           case 'relayPlaced': play('powerup', { volume: 0.4, rate: 1.5 }); burst({ type: 'bandpass', freq: 900, q: 6, dur: 0.5, volume: 0.15, sweep: 1.6 }); break;
           case 'relayNone': burst({ freq: 300, dur: 0.08, volume: 0.3, tone: 160, toneDur: 0.1, toneVol: 0.3 }); break;
