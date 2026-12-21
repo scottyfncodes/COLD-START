@@ -1,0 +1,19 @@
+name: GPU verification
+on:
+  push:
+    branches: ['claude/**']
+permissions:
+  contents: read
+jobs:
+  spike:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: system_profiler SPDisplaysDataType || true
+      - run: node tools/gpu-spike.mjs
