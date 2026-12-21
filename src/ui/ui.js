@@ -98,7 +98,7 @@ export function createUi({ sim, view, settings, career, actions }) {
     if (sig === packSig) return;
     packSig = sig;
     dom.pack.textContent = '';
-    if (state.built.lift) { dom.pack.append(el('span', 'word', 'Bucket line')); dom.pack.classList.remove('full'); return; }
+    if (state.built.lift) { dom.pack.append(el('span', 'word', 'Bucket line')); dom.pack.classList.remove('full'); dom.pack.setAttribute('aria-label', 'Bucket line'); return; }
     const kinds = ITEMS.flatMap((k) => Array(state.pack[k]).fill(k));
     if (cap <= 10) for (let i = 0; i < cap; i++) dom.pack.append(el('i', kinds[i] || ''));
     dom.pack.append(el('span', 'word', n >= cap ? 'Full' : cap <= 10 ? '' : `Pack ${n}/${cap}`));
@@ -482,7 +482,7 @@ export function createUi({ sim, view, settings, career, actions }) {
       const canTalk = playing || mode === 'descending' || mode === 'hoisting';
       if (radio.t > 0) { radio.t -= dt; if (radio.t <= 0) { show(dom.radio, false); radio.t = -0.6; } }
       else if (radio.t < 0) radio.t = Math.min(0, radio.t + dt);
-      else if (canTalk && radio.queue.length) nextRadio();
+      else if (dt > 0 && canTalk && radio.queue.length) nextRadio();
       if (!canTalk && radio.t > 0) { radio.t = 0; show(dom.radio, false); }
       show(dom.objective, dom.radio.hidden);          // one message slot: the radio borrows the objective's place
     },
