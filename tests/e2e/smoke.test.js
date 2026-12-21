@@ -186,6 +186,61 @@ test('Phase Two: the valve is found, reported, opened, and the planet starts to 
   await context.close();
 });
 
+test('Phase Three: the open manway is a way down into the mantle', async () => {
+  const { context, page, errors } = await open(PHONE, { touch: true });
+  await ready(page);
+  await page.click('#btn-start');
+  await page.evaluate(() => window.__game.debug.scene('manway'));
+  await page.waitForFunction(() => window.__game.depth === 230 && /manway/i.test(document.getElementById('objective-title').textContent));
+  // two steps right is the opening; let go over it and the digger comes out on top of the mantle
+  await page.keyboard.down('ArrowRight');
+  await page.waitForFunction(() => window.__game.x === 5);
+  await page.keyboard.up('ArrowRight');
+  await page.waitForFunction(() => window.__game.depth === 238 && window.__game.state === 'playing', null, { timeout: 15000 });
+  await page.evaluate(() => window.__game.debug.scene('mantle'));
+  await page.waitForFunction(() => /Eclogite/.test(document.getElementById('layer-name').textContent) && /Melt runs downhill/.test(document.getElementById('objective-detail').textContent));
+  assert.equal(await page.isVisible('#btn-relay'), true);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Phase Three: the core is found, replaced and started cold, and the lease remembers it', async () => {
+  const { context, page, errors } = await open(PHONE, { touch: true });
+  await ready(page);
+  assert.match(await page.textContent('#title-core'), /6,371 km/);
+  await page.click('#btn-start');
+  await page.evaluate(() => window.__game.debug.scene('core'));
+  await page.waitForSelector('#report[data-open]', { timeout: 90000 });
+  assert.match(await page.textContent('#report-title'), /takes one core/);
+  assert.match(await page.textContent('#report-eyebrow'), /Phase Three/);
+  await page.click('#btn-report-close');
+  await page.waitForFunction(() => window.__game.state === 'playing');
+  // the camp can build one
+  await page.evaluate(() => window.__game.debug.scene('foundry'));
+  await page.waitForSelector('#camp[data-open]');
+  await page.click('#catalogue .item[data-item="core"] .btn');
+  await page.waitForFunction(() => /Start the core/.test(document.getElementById('objective-title').textContent));
+  // one strike: the ending plays through to the completion report with the screen clear again
+  await page.evaluate(() => window.__game.debug.scene('start'));
+  await page.waitForSelector('#report[data-open]', { timeout: 120000 });
+  assert.match(await page.textContent('#report-title'), /Earth is running/);
+  assert.equal(await page.textContent('#btn-report-close'), 'Carry on');
+  const plate = await page.locator('#report .report-plate').boundingBox();
+  assert.ok(plate.y >= 0 && plate.y + plate.height <= PHONE.height, 'the completion report fits a phone');
+  await page.waitForFunction(() => document.getElementById('whiteout').hidden);
+  await page.click('#btn-report-close');
+  await page.waitForFunction(() => window.__game.state === 'playing');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cold-start.career.v1') || '{}').earned?.phase3 === true);
+  await page.waitForFunction(() => /^Mild$/.test(document.getElementById('temp-stage').textContent), null, { timeout: 30000 });
+  // and it is still running after the page is closed and opened again
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.textContent('#title-status'), 'Running');
+  assert.match(await page.textContent('#title-core'), /298 m/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('a missing asset ends in a readable notice, not a blank screen', { skip: !!process.env.BASE_URL }, async () => {
   const context = await browser.newContext({ viewport: PHONE });
   opened.add(context);

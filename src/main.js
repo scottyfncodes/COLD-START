@@ -1,8 +1,9 @@
 // Boot, the frame loop, saving, and the wiring between the simulation and everything that shows it.
 
-import { WORLD, SAVE_KEY } from './game/config.js';
+import { WORLD, SAVE_KEY, START } from './game/config.js';
 import { M } from './game/materials.js';
 import { newState, serialize, deserialize } from './game/state.js';
+import { openManway } from './game/worldgen.js';
 import { createSim } from './game/sim.js';
 import { buy } from './game/economy.js';
 import { fillOrder } from './game/orders.js';
@@ -96,8 +97,12 @@ async function boot() {
   function start() {
     audio.unlock();
     sim.begin();
-    if (state.flags.valve && !state.flags.report2Seen) sim.resumeReveal(WORLD.valveRow);
-    else if (state.flags.anomaly && !state.flags.reportSeen) sim.resumeReveal(WORLD.anomalyRow);
+    // a discovery made but never read about: the report is waiting, newest first
+    const f = state.flags;
+    if (f.started && !f.report4Seen) sim.resumeReveal(WORLD.coreRow, 'start');
+    else if (f.core && !f.report3Seen) sim.resumeReveal(WORLD.coreRow, 'core');
+    else if (f.valve && !f.report2Seen) sim.resumeReveal(WORLD.valveRow, 'valve');
+    else if (f.anomaly && !f.reportSeen) sim.resumeReveal(WORLD.anomalyRow, 'line');
     view.markDirty();
     tellStory(); file();
   }
@@ -115,7 +120,7 @@ async function boot() {
     charge() { input.pressCharge(); },
     relay() { input.pressRelay(); },
     descend() { audio.ui(); sim.descend(); save(); },
-    closeReport() { audio.ui(); sim.closeReport(); save(); },
+    closeReport() { audio.ui(); sim.closeReport(); view.snapCamera(); tellStory(); file(); save(); },
     buy(id) {
       if (!buy(state, id)) return;
       audio.onEvents([{ type: 'bought' }]);
@@ -186,8 +191,10 @@ async function boot() {
     }
     view.render(paused ? 0 : dt);
     ui.update(dt);
-    const depth01 = Math.max(0, Math.min(1, (rt.py + 1) / 6));
-    audio.mix(depth01, freeze01(globalTemp(state)), rt.mode);
+    // the end of the cold start is heard from the surface, where it is seen from
+    const above = rt.mode === 'reveal' && rt.revealKey === 'start' && rt.revealT >= START.cut_s;
+    const depth01 = above ? 0 : Math.max(0, Math.min(1, (rt.py + 1) / 6));
+    audio.mix(depth01, freeze01(globalTemp(state)), above ? 'camp' : rt.mode);
   }
 
   // Away from the tab: stop drawing, stop the clock, keep the save current.
@@ -209,7 +216,7 @@ async function boot() {
   function stage(depth, setup) {
     Object.assign(state, newState(7));
     // the staged shaft runs down the main column, and through the return line by its hatch
-    const col = (y) => (y >= WORLD.anomalyRow && y < WORLD.deepRow ? WORLD.hatchX : WORLD.shaftX);
+    const col = (y) => (y >= WORLD.anomalyRow && y < WORLD.deepRow ? WORLD.hatchX : y >= WORLD.valveRow && y < WORLD.mantleRow ? WORLD.manX : WORLD.shaftX);
     for (let y = 0; y <= depth; y++) state.cells[idx(col(y), y)] = M.AIR;
     for (let y = Math.max(0, depth - 8); y <= Math.min(WORLD.rows - 1, depth + 5); y++) for (let x = 0; x < WORLD.width; x++) state.seen[idx(x, y)] = 1;
     for (let y = 0; y <= depth; y++) for (let x = WORLD.shaftX - 1; x <= WORLD.shaftX + 1; x++) state.seen[idx(x, y)] = 1;
@@ -231,6 +238,13 @@ async function boot() {
   const under = () => {
     deep(); state.tool = 3; state.built.tap = true; state.tapClock = 1100; state.clock = 1500; state.funding = 900;
     Object.assign(state.flags, { anomaly: true, reportSeen: true });
+  };
+  // a lease at the end of Phase Two: tipped lance, suit, valve open and the manway with it
+  const below = () => {
+    under(); state.tool = 4; state.suit = true; state.clock = 2400; state.funding = 1200; state.relayStock = 2;
+    state.built.valve = true; state.valveClock = 2100; openManway(state.cells);
+    Object.assign(state.flags, { valve: true, report2Seen: true, hitSill: true });
+    Object.assign(state.stores, { steel: 9, copperBar: 7, tungstenBar: 3, coal: 5 });
   };
   const scenes = {
     dig() {
@@ -256,7 +270,7 @@ async function boot() {
     },
     report() {
       stage(WORLD.anomalyRow - 1, deep);
-      state.flags.anomaly = true; sim.resumeReveal(WORLD.anomalyRow);
+      state.flags.anomaly = true; sim.resumeReveal(WORLD.anomalyRow, 'line');
     },
     // Phase Two: under the line with the lance, between two relays, with a seam and tungsten in reach
     deep() {
@@ -268,6 +282,44 @@ async function boot() {
     },
     hatch() { stage(WORLD.anomalyRow - 1, () => { under(); state.player.x = WORLD.hatchX; for (let y = 0; y < WORLD.anomalyRow; y++) state.cells[idx(WORLD.hatchX, y)] = M.AIR; state.maxDepth = WORLD.anomalyRow; }); forced = { dx: 0, dy: 1 }; },
     valve() { stage(WORLD.valveRow - 1, () => { under(); state.tool = 4; state.suit = true; state.relays = [{ x: WORLD.shaftX, y: WORLD.valveRow - 4 }]; }); forced = { dx: 0, dy: 1 }; },
+    // Phase Three: on the supply line beside the open manway
+    manway() { stage(WORLD.valveRow - 1, () => { below(); state.player.x = WORLD.manX - 2; state.maxDepth = WORLD.valveRow; for (let x = WORLD.manX - 2; x <= WORLD.shaftX; x++) state.cells[idx(x, WORLD.valveRow - 1)] = M.AIR; }); },
+    // in the mantle: a relay overhead, nickel in reach, and a pocket of melt one wall away
+    mantle() {
+      stage(256, () => {
+        below(); state.relays = [{ x: WORLD.shaftX, y: 250 }];
+        for (let y = 254; y <= 259; y++) for (let x = 0; x < WORLD.width; x++) if (x !== WORLD.shaftX || y > 256) state.cells[idx(x, y)] = M.ECLOGITE;
+        for (const [x, y] of [[5, 255], [5, 256], [6, 256], [5, 257]]) state.cells[idx(x, y)] = M.MELT;
+        state.cells[idx(1, 256)] = M.NICKEL; state.cells[idx(2, 256)] = M.NICKEL; state.cells[idx(1, 257)] = M.NICKEL;
+      });
+    },
+    // the same pocket with the wall gone: melt on the move
+    melt() { scenes.mantle(); state.cells[idx(4, 256)] = M.AIR; state.cells[idx(4, 257)] = M.AIR; state.cells[idx(4, 258)] = M.AIR; view.markDirty(); },
+    core() { stage(WORLD.coreRow - 1, () => { below(); state.relays = [{ x: WORLD.shaftX, y: WORLD.coreRow - 4 }]; }); forced = { dx: 0, dy: 1 }; },
+    // the new core fitted and waiting: one strike starts the ending
+    fit() {
+      stage(WORLD.coreRow - 1, () => {
+        below(); state.relays = [{ x: WORLD.shaftX, y: WORLD.coreRow - 4 }]; state.built.core = true;
+        Object.assign(state.flags, { core: true, report3Seen: true });
+      });
+    },
+    start() { scenes.fit(); forced = { dx: 0, dy: 1 }; },
+    // the camp with the core found and the parts for a new one in stores
+    foundry() {
+      stage(-1, () => {
+        below(); state.maxDepth = WORLD.coreRow; Object.assign(state.flags, { core: true, report3Seen: true });
+        Object.assign(state.stores, { nickelBar: 12, steel: 17, tungstenBar: 5, nickel: 3 }); state.funding = 3400;
+      });
+      sim.openCamp();
+    },
+    // the camp some minutes after the cold start
+    spring() {
+      stage(-1, () => {
+        below(); state.maxDepth = WORLD.coreRow; state.built.core = true; state.startClock = state.clock - 400;
+        Object.assign(state.flags, { core: true, report3Seen: true, started: true, report4Seen: true });
+      });
+      sim.openCamp();
+    },
     thaw() {
       stage(-1, () => {
         under(); state.tool = 4; state.maxDepth = WORLD.valveRow; state.clock = 1700;
@@ -280,6 +332,7 @@ async function boot() {
   window.__game = {
     get state() { return rt.mode; },
     get depth() { return Math.max(0, rt.cy + 1); },
+    get x() { return rt.cx; },
     get blocksDug() { return state.stats.blocks; },
     get funding() { return state.funding; },
     get score() { return state.maxDepth; },

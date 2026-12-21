@@ -2,9 +2,10 @@
 // Each entry changes what the digger can do; none is a bigger number for its own sake.
 
 import { MAX_CHARGES, DEEP } from './config.js';
+import { openManway } from './worldgen.js';
 
 export const RESOURCE_NAMES = {
-  funding: 'Funding', steel: 'Steel', copperBar: 'Copper', tungstenBar: 'Tungsten', coal: 'Coal', iron: 'Iron ore', copper: 'Copper ore', tungsten: 'Tungsten ore',
+  funding: 'Funding', steel: 'Steel', copperBar: 'Copper', tungstenBar: 'Tungsten', nickelBar: 'Nickel', coal: 'Coal', iron: 'Iron ore', copper: 'Copper ore', tungsten: 'Tungsten ore', nickel: 'Nickel ore',
 };
 
 export const CATALOGUE = [
@@ -159,10 +160,19 @@ export const CATALOGUE = [
   {
     id: 'wheel', form: '50-A', name: 'Valve handwheel', kind: 'machine',
     desc: 'The original is missing. This one is ours, so it is on a form.',
-    effect: 'Opens the isolation valve on the supply line. The planet gets its heating back.',
+    effect: 'Opens the isolation valve on the supply line, and the manway interlocked with it. The planet gets its heating back.',
     cost: { tungstenBar: 10, steel: 12, funding: 1500 },
     visible: (s) => s.flags.valve, owned: (s) => s.built.valve,
-    apply: (s) => { s.built.valve = true; s.valveClock = s.clock; },
+    apply: (s) => { s.built.valve = true; s.valveClock = s.clock; openManway(s.cells); },
+  },
+  // ---- Phase Three: the mantle, and what is under it ----
+  {
+    id: 'core', form: '1-A', name: 'Core, replacement', kind: 'machine',
+    desc: 'One off. The drawing was on the back of the nameplate. The Bureau has never made a core, and has decided this is an advantage.',
+    effect: 'Iron and nickel, to the plate. Goes down on the hoist and fits where the old one is. Then somebody starts it.',
+    cost: { nickelBar: 12, steel: 16, tungstenBar: 4, funding: 3000 },
+    visible: (s) => s.flags.core, owned: (s) => s.built.core,
+    apply: (s) => { s.built.core = true; },
   },
 ];
 

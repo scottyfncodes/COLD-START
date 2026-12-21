@@ -5,9 +5,11 @@ One planet. One shovel. No pressure.
 Earth's core has stopped and the planet is freezing. The Bureau of Planetary Maintenance has issued
 you a shovel and a 7 m wide lease. Dig to the centre of the Earth and restart it.
 
-Two phases are playable. **Phase One** is the upper crust, from the surface camp to the thing at
-120 m that is not rock. **Phase Two** is the deep crust under it: through the service hatch, into
-rock too hot to stand in without coolant relays, down to the valve at 230 m.
+The whole dig is playable, in three phases. **Phase One** is the upper crust, from the surface camp
+to the thing at 120 m that is not rock. **Phase Two** is the deep crust under it: through the service
+hatch, into rock too hot to stand in without coolant relays, down to the valve at 230 m. **Phase
+Three** is the mantle: down the manway that opens with the valve, round pockets of melt that run
+wherever room is made for them, to the core at 298 m, which wants replacing and then starting.
 
 ## Play
 
@@ -36,7 +38,7 @@ There is no build step. The page is plain ES modules; three.js and the fonts are
 | `src/render/` | three.js view of the simulation: instanced rock, the digger, the surface camp that freezes as the planet cools, effects. |
 | `src/ui/`, `styles/` | Title, HUD, the requisitions sheet, reports. Reads the simulation; changes go through actions in `src/main.js`. |
 | `src/input/`, `src/audio/` | One-thumb stick and keyboard; WebAudio mix and synthesised strikes. |
-| `tools/playthrough.mjs` | A bot that plays the lease to the valve through the real simulation: `node tools/playthrough.mjs [--tap] [seed …]`. Used for tuning and by the tests. |
+| `tools/playthrough.mjs` | A bot that plays the lease to the cold start through the real simulation: `node tools/playthrough.mjs [--tap \| --valve] [seed …]`. Used for tuning and by the tests. |
 
 Every tunable number is in `src/game/config.js`.
 

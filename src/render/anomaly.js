@@ -1,10 +1,11 @@
-// The two things in the lease that are not rock. At 120 m the return line: a riveted main, eight
+// The three things in the lease that are not rock. At 120 m the return line: a riveted main, eight
 // metres through and wider than anything the Bureau has a form for, with a service hatch cut down
-// through it. At 230 m the supply line, and the isolation valve somebody closed and tagged.
+// through it. At 230 m the supply line, the isolation valve somebody closed and tagged, and the
+// manway that opens with it. At 298 m the core: a wheel 72 m across, spent, until a new one is started.
 
 import * as THREE from 'three';
 import { WORLD } from '../game/config.js';
-import { platingTexture, signTexture } from './textures.js';
+import { platingTexture, signTexture, sideRockTexture } from './textures.js';
 import { wx } from './blocks.js';
 
 const SPAN = 200;                 // metres of main either side of the lease
@@ -92,19 +93,35 @@ export function createAnomaly(scene) {
   line.add(glow, sweep);
   scene.add(line);
 
-  // ---- the supply line and its valve ----
+  // ---- the supply line, its valve and its manway ----
   const supply = new THREE.Group();
-  const vtop = -WORLD.valveRow;
-  const face = plating(tex, -SPAN, SPAN, vtop, 34);
-  supply.add(face);
-  const vrim = new THREE.Mesh(new THREE.BoxGeometry(SPAN * 2, 0.32, 0.12), brass);
-  vrim.position.set(0, vtop - 0.16, FACE_Z + 0.06);
-  supply.add(vrim);
+  const vtop = -WORLD.valveRow, vthick = WORLD.mantleRow - WORLD.valveRow;
+  const mx = wx(WORLD.manX);
+  const vfaces = [plating(tex, -SPAN, mx - 0.5, vtop, vthick), plating(tex, mx + 0.5, SPAN, vtop, vthick)];
+  supply.add(...vfaces);
+  for (const y of [vtop - 0.16, vtop - vthick + 0.16]) {
+    for (const [x0, x1] of [[-SPAN, mx - 0.5], [mx + 0.5, SPAN]]) {
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.32, 0.12), brass);
+      rim.position.set((x0 + x1) / 2, y, FACE_Z + 0.06);
+      supply.add(rim);
+    }
+  }
   for (let x = -63; x <= 63; x += 14) {
-    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.5, 34, 0.16), brass);
-    rib.position.set(x, vtop - 17, FACE_Z + 0.08);
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.5, vthick + 0.3, 0.16), brass);
+    rib.position.set(x, vtop - vthick / 2, FACE_Z + 0.08);
     supply.add(rib);
   }
+  for (const dir of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, vthick, 0.08), railMat);
+    rail.position.set(mx + dir * 0.54, vtop - vthick / 2, FACE_Z + 0.05);
+    supply.add(rail);
+  }
+  // narrow enough to stay on a phone's screen between the manway and the edge of the lease
+  const manTex = signTexture(330, 150, [{ text: '◄ MANWAY', size: 44, color: '#ff6b1f' }, { text: 'OPENS WITH VALVE', size: 22, mono: true }], { pad: 16 });
+  const manNotice = new THREE.Mesh(new THREE.PlaneGeometry(1.46, 0.66), new THREE.MeshStandardMaterial({ map: manTex, roughness: 0.7, emissive: '#ffffff', emissiveMap: manTex, emissiveIntensity: 0.25 }));
+  manNotice.position.set(mx + 1.36, vtop - 5.7, FACE_Z + 0.04);
+  supply.add(manNotice);
+
   const lines = (position, colour) => [
     { text: 'SUPPLY LINE', size: 64, gap: 6 },
     { text: 'ISOLATION VALVE 0003-B', size: 36, mono: true },
@@ -114,11 +131,11 @@ export function createAnomaly(scene) {
     { text: 'PARTS ON ORDER', size: 46, color: '#ff6b1f', mono: true },
   ];
   const closed = nameplate(lines('CLOSED', '#ff6b1f')), opened = nameplate(lines('OPEN', '#7fe0a0'));
-  for (const p of [closed, opened]) { p.position.set(0, vtop - 2.6, FACE_Z + 0.04); supply.add(p); }
+  for (const p of [closed, opened]) { p.position.set(-0.25, vtop - 2.6, FACE_Z + 0.04); supply.add(p); }
 
   // the valve: a housing bolted to the main, a square stem, and no handwheel until the Bureau makes one
   const valve = new THREE.Group();
-  valve.position.set(0, vtop - 5.7, FACE_Z);
+  valve.position.set(-0.25, vtop - 5.7, FACE_Z);
   const housing = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.3, 8), dark);
   housing.rotation.x = Math.PI / 2; housing.position.z = 0.15;
   const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.62, 0.3, 16), brass);
@@ -154,33 +171,148 @@ export function createAnomaly(scene) {
   supply.add(vglow, vsweep);
   scene.add(supply);
 
+  // ---- the core ----
+  // Seen side-on it is a wheel: a plated disc in a brass rim, rings and spokes inside it, a hub at the
+  // centre. The lease lands on the top of the rim. Spent, it is dark. Running, it is the brightest
+  // thing in the game and the inner wheel turns.
+  const core = new THREE.Group();
+  const ctop = -WORLD.coreRow, R = 36;
+  core.position.set(0, ctop - R, 0);
+  // the mantle carries on either side of the rim, behind the wheel
+  const rockTex = sideRockTexture().clone(); rockTex.needsUpdate = true; rockTex.repeat.set(SPAN * 2, R * 2 + 30);
+  const void_ = new THREE.Mesh(new THREE.PlaneGeometry(SPAN * 2, R * 2 + 30), new THREE.MeshStandardMaterial({ map: rockTex, color: '#9a8fe0', roughness: 1 }));
+  void_.position.set(0, R - (R * 2 + 30) / 2, FACE_Z - 0.4);        // its top edge level with the top of the rim
+  core.add(void_);
+  const discGeo = new THREE.CircleGeometry(R, 96);
+  {
+    const pos = discGeo.attributes.position, uv = discGeo.attributes.uv, col = [];
+    for (let i = 0; i < pos.count; i++) {
+      uv.setXY(i, pos.getX(i) / 2, pos.getY(i) / 2);                     // one panel every 2 m, as on the lines
+      const r = Math.hypot(pos.getX(i), pos.getY(i)) / R;
+      const shade = 0.5 + 0.5 * Math.cos((r - 0.9) * 2.4);              // brightest just inside the rim, where the lease lands
+      col.push(shade, shade, shade);
+    }
+    discGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  }
+  const discMat = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.42, metalness: 0.85, emissive: '#ff7a2a', emissiveIntensity: 0 });
+  const disc = new THREE.Mesh(discGeo, discMat);
+  disc.position.z = FACE_Z;
+  core.add(disc);
+  const lit = () => new THREE.MeshStandardMaterial({ color: '#6a5330', roughness: 0.5, metalness: 0.8, emissive: '#ffb45a', emissiveIntensity: 0 });
+  // rings from the hub outward: each lights in turn when the core catches
+  const RINGS = [9, 18, 27, R];
+  const ringMats = RINGS.map(lit);
+  RINGS.forEach((r, i) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, i === 3 ? 0.34 : 0.2, 8, 128), ringMats[i]);
+    ring.position.z = FACE_Z + 0.08;
+    core.add(ring);
+  });
+  // the inner wheel: spokes between the hub and the third ring
+  const rotor = new THREE.Group();
+  rotor.position.z = FACE_Z + 0.06;
+  const spokeMat = lit();
+  for (let i = 0; i < 12; i++) {
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(27 - 5, 0.36, 0.1), spokeMat);
+    const a = (i / 12) * Math.PI * 2;
+    spoke.position.set(Math.cos(a) * 16, Math.sin(a) * 16, 0);
+    spoke.rotation.z = a;
+    rotor.add(spoke);
+  }
+  core.add(rotor);
+  const hubMat = new THREE.MeshStandardMaterial({ color: '#2a2018', roughness: 0.6, metalness: 0.4, emissive: '#ffe2b0', emissiveIntensity: 0 });
+  const hub = new THREE.Mesh(new THREE.CircleGeometry(5, 48), hubMat);
+  hub.position.z = FACE_Z + 0.1;
+  core.add(hub);
+  // indicator lamps round the top of the rim, the only part of it the lease can see
+  const lampMat = new THREE.MeshStandardMaterial({ color: '#1c1a16', roughness: 0.4, emissive: '#ffb347', emissiveIntensity: 0 });
+  const lamps = [];
+  for (let n = -12; n <= 12; n++) {
+    const a = Math.PI / 2 - (n * 1.9) / (R - 1.15);
+    const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.2, 16), lampMat.clone());
+    lamp.position.set(Math.cos(a) * (R - 1.15), Math.sin(a) * (R - 1.15), FACE_Z + 0.09);
+    core.add(lamp); lamps.push(lamp);
+  }
+  const corePlate = (state_, colour) => nameplate([
+    { text: 'CORE', size: 64, gap: 6 },
+    { text: 'TYPE: IRON-NICKEL, 1 OFF', size: 34, mono: true },
+    { text: 'SERIAL: 0003-C', size: 44, mono: true },
+    { text: `STATE: ${state_}`, size: 46, color: colour, mono: true },
+    { text: 'TO START FROM COLD:', size: 34, mono: true },
+    { text: 'STRIKE ONCE', size: 46, color: '#ff6b1f', mono: true },
+  ]);
+  const plates = { spent: corePlate('SPENT', '#ff6b1f'), fitted: corePlate('NEW, NOT RUN', '#f1dfb4'), running: corePlate('RUNNING', '#7fe0a0') };
+  for (const p of Object.values(plates)) { p.position.set(0, R - 3.0, FACE_Z + 0.04); core.add(p); }
+  const cglow = new THREE.PointLight('#ffb060', 0, 60, 1.2);
+  cglow.position.set(0, R - 13, 22);
+  const csweep = new THREE.PointLight('#ffd9a0', 0, 34, 1.3);
+  csweep.position.set(-40, R - 4, 7);
+  const blaze = new THREE.PointLight('#ffe0b0', 0, 140, 1.1);      // the running core, lighting the rock above it
+  blaze.position.set(0, R - 16, 30);
+  core.add(cglow, csweep, blaze);
+  scene.add(core);
+  let spin = 0;
+
   // reveal: seconds into a reveal of this structure, or -1; known: it has been found
-  function light(mats, plates, glowLight, sweepLight, time, reveal, known, flow) {
+  function light(mats, plates_, glowLight, sweepLight, time, reveal, known, flow) {
     const hum = known ? 0.16 + Math.sin(time * 1.3) * 0.05 : 0.05;
     const k = reveal >= 0 ? Math.min(1, reveal / 2.5) : known ? 0.45 : 0;
     for (const m of mats) m.emissiveIntensity = hum * 0.5 + k * 0.1 + flow * (0.35 + Math.sin(time * 2.2) * 0.1);
     // the close-up on the nameplate dims the wash so the last line can be read
     const close = reveal >= 0 ? Math.min(1, Math.max(0, (reveal - 4.6) / 1.6)) : 1;
     glowLight.intensity = k * (520 - close * 170);
-    for (const p of plates) p.material.emissiveIntensity = k * 0.6;
+    for (const p of plates_) p.material.emissiveIntensity = k * 0.6;
     // one slow sweep of light along the plating: the survey pulse
     if (reveal >= 0) { sweepLight.intensity = 500 * Math.sin(Math.min(1, reveal / 4.2) * Math.PI); sweepLight.position.x = -42 + (reveal / 4.2) * 84; }
     else sweepLight.intensity = 0;
   }
 
+  // How far the cold start has got, 0..1 for each part, from seconds since the strike (Infinity once it is history).
+  // It turns over twice without catching, then catches: hub, then each ring outward.
+  const ramp = (t, from, len) => Math.max(0, Math.min(1, (t - from) / len));
+  function ignition(t) {
+    const cough = Math.max(0, Math.sin(ramp(t, 0.7, 0.5) * Math.PI), Math.sin(ramp(t, 1.5, 0.5) * Math.PI)) * 0.55;
+    const caught = ramp(t, 2.4, 0.5);
+    return { hub: Math.max(cough, caught), rings: RINGS.map((_, i) => ramp(t, 2.8 + i * 0.5, 0.45)), run: ramp(t, 2.4, 2.4) };
+  }
+
   return {
-    update(time, sim, cameraY) {
+    update(time, dt, sim, cameraY) {
       const { rt, state } = sim;
-      const revealing = (row) => (rt.mode === 'reveal' && rt.revealRow === row ? rt.revealT : -1);
+      const revealing = (key) => (rt.mode === 'reveal' && rt.revealKey === key ? rt.revealT : -1);
       line.visible = cameraY < -(WORLD.anomalyRow - 40) && cameraY > -(WORLD.deepRow + 40);
-      if (line.visible) light(faces.map((f) => f.material), [plate], glow, sweep, time, revealing(WORLD.anomalyRow), !!state.flags.anomaly, state.built.valve ? 0.5 : 0);
-      supply.visible = cameraY < -(WORLD.valveRow - 40);
+      if (line.visible) light(faces.map((f) => f.material), [plate], glow, sweep, time, revealing('line'), !!state.flags.anomaly, state.built.valve ? 0.5 : 0);
+      supply.visible = cameraY < -(WORLD.valveRow - 40) && cameraY > -(WORLD.mantleRow + 40);
       if (supply.visible) {
         const open = state.built.valve;
-        light([face.material], [closed, opened], vglow, vsweep, time, revealing(WORLD.valveRow), !!state.flags.valve, open ? 1 : 0);
+        light(vfaces.map((f) => f.material), [closed, opened], vglow, vsweep, time, revealing('valve'), !!state.flags.valve, open ? 1 : 0);
         closed.visible = !open; opened.visible = open; wheel.visible = open; tag.visible = !open;
         if (open) wheel.rotation.z = -Math.min(7, state.clock - state.valveClock) * 1.4;      // a turn and a half, then it stays put
         else tag.rotation.z = Math.sin(time * 0.9) * 0.06;
+      }
+      core.visible = cameraY < -(WORLD.coreRow - 50);
+      if (core.visible) {
+        const started = !!state.flags.started, starting = revealing('start');
+        // during the cold start the housing is already known and lit; the survey sweep belongs to finding it
+        light([discMat], Object.values(plates), cglow, csweep, time, revealing('core'), !!state.flags.core, 0);
+        const on = started ? ignition(starting >= 0 ? starting : Infinity) : { hub: 0, rings: RINGS.map(() => 0), run: 0 };
+        const beat = 0.85 + Math.sin(time * 2.6) * 0.15;
+        hubMat.emissiveIntensity = on.hub * 5 * (on.run < 1 ? 1 : beat);
+        ringMats.forEach((m, i) => { m.emissiveIntensity = on.rings[i] * 2.6 * beat; });
+        spokeMat.emissiveIntensity = on.rings[1] * 1.3;
+        discMat.emissiveIntensity += on.run * (0.55 + Math.sin(time * 2.6) * 0.08);
+        blaze.intensity = on.run * 2600;
+        if (starting >= 0) for (const p of Object.values(plates)) p.material.emissiveIntensity = 0.5;
+        spin += dt * on.run * 0.35;
+        rotor.rotation.z = -spin;
+        plates.spent.visible = !state.built.core; plates.fitted.visible = state.built.core && !started; plates.running.visible = started;
+        // lamps: dark while spent, an amber chase while the new core waits, steady green once it runs
+        const waiting = state.built.core && !started;
+        lamps.forEach((lamp, i) => {
+          const m = lamp.material;
+          if (started) { m.emissive.set('#7fe0a0'); m.emissiveIntensity = 2.2 * Math.max(on.rings[3], 0.15); }
+          else if (waiting) { m.emissive.set('#ffb347'); m.emissiveIntensity = (Math.floor(time * 6) % 5 === i % 5) ? 2.6 : 0.25; }
+          else m.emissiveIntensity = 0;
+        });
       }
     },
   };

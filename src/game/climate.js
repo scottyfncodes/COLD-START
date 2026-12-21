@@ -3,8 +3,8 @@
 
 import { CLIMATE } from './config.js';
 
-export function globalTemp(state) {
-  const { clock } = state;
+// The global mean with the old core, at a moment on the play clock.
+function before(state, clock) {
   const tap = state.tapClock ?? Infinity, valve = state.valveClock ?? Infinity;
   const cooling = Math.min(clock, tap, valve) / 60;                    // minutes at the full rate
   const tapped = Math.max(0, Math.min(clock, valve) - tap) / 60;       // minutes with the tap slowing it
@@ -13,8 +13,23 @@ export function globalTemp(state) {
   return Math.min(CLIMATE.start_c, low + CLIMATE.valve_per_minute_c * open);
 }
 
+export function globalTemp(state) {
+  if (state.startClock == null) return before(state, state.clock);
+  // a new core: felt at the surface a few seconds after it catches, and then the planet comes up
+  // from wherever the old one had left it to where a planet should be
+  const from = before(state, state.startClock);
+  return from + (CLIMATE.target_c - from) * risen(state);
+}
+
+// 0..1: how much of the new core's warming has arrived.
+function risen(state) {
+  const k = Math.max(0, Math.min(1, (state.clock - state.startClock - CLIMATE.start_delay_s) / CLIMATE.start_rise_s));
+  return k * k * (3 - 2 * k);
+}
+
 // Degrees per minute the global mean is moving at right now.
 export function trend(state) {
+  if (state.startClock != null) return risen(state) >= 1 ? 0 : ((CLIMATE.target_c - before(state, state.startClock)) / CLIMATE.start_rise_s) * 60;
   if (state.valveClock != null) return globalTemp(state) >= CLIMATE.start_c ? 0 : CLIMATE.valve_per_minute_c;
   return CLIMATE.per_minute_c * (state.tapClock != null ? CLIMATE.tap_factor : 1);
 }
@@ -30,6 +45,10 @@ export function stageOf(temp) {
 }
 
 export const STAGE_NAMES = ['Chilly', 'Frost', 'Freezing', 'Frozen over', 'Deep freeze'];
+export const stageName = (temp) => (temp >= CLIMATE.mild_c ? 'Mild' : STAGE_NAMES[stageOf(temp)]);
+
+// 0 until a new core has the planet above where it started, 1 at the temperature it settles to: spring.
+export const spring01 = (temp) => Math.max(0, Math.min(1, (temp - CLIMATE.start_c) / (CLIMATE.target_c - CLIMATE.start_c)));
 
 // 0 at the starting temperature, 1 at the floor: what the surface renderer blends on.
 export function freeze01(temp) {

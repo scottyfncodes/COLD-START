@@ -2,12 +2,16 @@
 
 export const WORLD = {
   width: 7,            // the lease is 7 m wide
-  rows: 236,           // Phase One ends at the return line; Phase Two is everything under it
+  rows: 304,           // Phase One ends at the return line, Phase Two at the valve, Phase Three at the core
   anomalyRow: 120,     // the top of the return line
   deepRow: 128,        // first row of the deep crust: the line is 8 m through
   hatchX: 1,           // the column the service hatch runs down
   sill: [176, 178],    // the olivine sill, inclusive
   valveRow: 230,       // the top of the supply line and its valve
+  manX: 5,             // the column the supply line's manway runs down: it opens with the valve
+  mantleRow: 238,      // first row of the mantle: the supply line is 8 m through too
+  mantleMid: 268,      // where eclogite gives way to bridgmanite
+  coreRow: 298,        // the top of the core housing
   rockRow: 12,         // first row the shovel cannot touch
   granite: [45, 47],   // the granite shelf, inclusive
   aquifer: [79, 82],   // the flooded band, inclusive
@@ -58,9 +62,9 @@ export const HAZARD = {
 
 export const ECONOMY = {
   // funding per new metre of depth, by zone: [fromRow, perMetre]
-  depthPay: [[0, 10], [45, 20], [84, 30], [128, 45], [179, 60]],
+  depthPay: [[0, 10], [45, 20], [84, 30], [128, 45], [179, 60], [238, 80], [268, 100]],
   // the Bureau pays a royalty on every piece of ore that reaches the stores: funding never runs dry
-  royalty: { coal: 4, iron: 6, copper: 10, tungsten: 18 },
+  royalty: { coal: 4, iron: 6, copper: 10, tungsten: 18, nickel: 30 },
   smelt_s: 5,              // seconds per ingot
   hearth_factor: 0.5,      // the second hearth halves it
   ingots_per_coal: 3,
@@ -69,8 +73,8 @@ export const ECONOMY = {
 };
 
 // The return line can be felt before it can be seen: a slow knock from below that quickens on the way down.
-// The valve under the deep crust does the same.
-export const PULSE = { fromRow: 96, deepFromRow: 204, far_s: 7, near_s: 1.5 };
+// The valve under the deep crust does the same, and under the mantle the old core: turning over, not catching.
+export const PULSE = { fromRow: 96, deepFromRow: 204, coreFromRow: 272, far_s: 7, near_s: 1.5 };
 
 // The deep crust is too hot to stand in. Heat builds wherever nothing is cooling the rock, and drains
 // near the return line and around every coolant relay the digger has left behind.
@@ -85,12 +89,28 @@ export const DEEP = {
   seam_fuse_s: 0.9,        // a volatile seam goes off this long after it breaks
 };
 
+// The mantle is partly liquid. Melt runs like wet sand: straight down, or sideways off a ledge. It
+// sets to basalt once it has stopped somewhere open to the air; sealed in rock it stays liquid.
+export const MANTLE = {
+  melt_step_s: 0.22,       // seconds per metre of flow
+  melt_set_s: 3.5,         // seconds at rest, open to the air, before melt sets
+  melt_window: 16,         // rows above and below the digger in which melt is simulated
+  melt_row_max: 4,         // a pocket never takes more than this much of a row: there is always a way round
+};
+
+// The ending: how long the cold start holds the screen before the completion report.
+export const START = { cut_s: 6.5, report_s: 14.5 };
+
 export const CLIMATE = {
   start_c: 4.0,
   per_minute_c: -0.24,
   floor_c: -9.5,
   tap_factor: 0.5,         // the thermal tap halves the decline it can reach
   valve_per_minute_c: 0.3, // with the valve open the planet warms, back up to where it started
+  start_delay_s: 7,        // a new core takes this long to be felt at the surface
+  start_rise_s: 5,         // and then this long to bring the planet up
+  target_c: 14.0,          // to where it settles
+  mild_c: 9.0,             // above this the readout stops calling it chilly
   // stage n begins when the global mean falls below stages[n-1]
   stages: [2.6, 1.2, -0.4, -2.4],
 };

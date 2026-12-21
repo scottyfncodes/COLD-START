@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { WORLD, DEEP, CLIMATE, HAZARD } from '../../src/game/config.js';
 import { M } from '../../src/game/materials.js';
 import { newState, serialize, deserialize } from '../../src/game/state.js';
+import { openManway } from '../../src/game/worldgen.js';
 import { createSim } from '../../src/game/sim.js';
 import { buy, canBuy, CATALOGUE } from '../../src/game/economy.js';
 import { cooled, heatTime } from '../../src/game/deep.js';
@@ -240,7 +241,7 @@ test('the objective walks Phase Two in order, and the freeze stops being news on
   s.tool = 4; s.flags.valve = true;
   assert.match(objective(s).title, /handwheel/);
   s.built.valve = true; s.built.furnace = true; s.valveClock = 100; s.clock = 3000;
-  assert.match(objective(s).title, /Purchase order/);
+  assert.match(objective(s).title, /manway/);
   const told = advanceStory(s).map((e) => e.text).join(' ');
   assert.match(told, /Every thermometer/);
   assert.doesNotMatch(told, /Schools closed/);
@@ -249,7 +250,7 @@ test('the objective walks Phase Two in order, and the freeze stops being news on
 test('the Phase Two fields survive a save, and forged ones are dropped', () => {
   const s = newState(9);
   s.tool = 4; s.suit = true; s.relayStock = 2; s.relays = [{ x: 1, y: 140 }, { x: 5, y: 199 }];
-  s.pack.tungsten = 2; s.stores.tungstenBar = 7; s.built.valve = true; s.valveClock = 1234; s.stats.overheats = 3;
+  s.pack.tungsten = 2; s.stores.tungstenBar = 7; s.built.valve = true; s.valveClock = 1234; s.stats.overheats = 3; openManway(s.cells);
   s.furnace = { fuel: 1, job: 'tungsten', t: 2 }; Object.assign(s.flags, { hitSill: true, valve: true, report2Seen: true });
   assert.deepEqual(deserialize(serialize(s)), s);
   const raw = JSON.parse(serialize(s));
@@ -284,7 +285,7 @@ test('a Phase One save loads into the longer lease with its dig intact and the d
   assert.equal(s.seen[idx(X, 50)], 1);
   assert.equal(s.seen[idx(X, WORLD.deepRow + 2)], 0, 'nothing under the line has been surveyed');
   assert.deepEqual([s.tool, s.funding, s.stores.steel, s.orders, s.built.tap, s.built.valve, s.relayStock, s.stats.overheats], [2, 950, 12, 2, true, false, 0, 0]);
-  assert.deepEqual(s.pack, { coal: 0, iron: 0, copper: 0, tungsten: 0 });
+  assert.deepEqual(s.pack, { coal: 0, iron: 0, copper: 0, tungsten: 0, nickel: 0 });
   assert.match(objective(s).title, /thermal lance/);
   // and it is a going concern: the lance can be bought and the hatch cut
   assert.equal(buy(s, 'lance'), true);

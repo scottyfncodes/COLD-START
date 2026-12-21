@@ -6,6 +6,7 @@ export const M = {
   LIMESTONE: 6, SANDSTONE: 7, SHALE: 8, GRANITE: 9, BASALT: 10,
   COAL: 11, IRON: 12, COPPER: 13, BOULDER: 14, WATER: 15, ALLOY: 16, CURIO: 17,
   GABBRO: 18, PERIDOTITE: 19, GRANULITE: 20, TUNGSTEN: 21, VOLATILE: 22, HATCH: 23,
+  ECLOGITE: 24, BRIDGMANITE: 25, NICKEL: 26, MELT: 27, MANWAY: 28,
 };
 
 export const MATERIALS = [
@@ -33,10 +34,15 @@ export const MATERIALS = [
   { id: M.TUNGSTEN, key: 'tungsten', name: 'Tungsten ore', tier: 3, hp: 9, family: 'rock', color: '#b9c6ee', yields: 'tungsten' },
   { id: M.VOLATILE, key: 'volatile', name: 'Volatile seam', tier: 3, hp: 5, family: 'rock', color: '#ff8a2a' },
   { id: M.HATCH, key: 'hatch', name: 'Service hatch', tier: 3, hp: 14, family: 'metal', color: '#c9a25a' },
+  { id: M.ECLOGITE, key: 'eclogite', name: 'Eclogite', tier: 3, hp: 24, family: 'rock', color: '#5b46a8' },
+  { id: M.BRIDGMANITE, key: 'bridgmanite', name: 'Bridgmanite', tier: 3, hp: 28, family: 'rock', color: '#27407e' },
+  { id: M.NICKEL, key: 'nickel', name: 'Nickel ore', tier: 3, hp: 10, family: 'rock', color: '#e8c64e', yields: 'nickel' },
+  { id: M.MELT, key: 'melt', name: 'Melt', tier: 99, hp: 0, family: 'fluid', color: '#ff7a1c' },
+  { id: M.MANWAY, key: 'manway', name: 'Manway cover', tier: 99, hp: 0, family: 'metal', color: '#b08a4c' },
 ];
 
 export const isSolid = (id) => id !== M.AIR && id !== M.WATER;
-export const isOre = (id) => id === M.COAL || id === M.IRON || id === M.COPPER || id === M.TUNGSTEN;
+export const isOre = (id) => id === M.COAL || id === M.IRON || id === M.COPPER || id === M.TUNGSTEN || id === M.NICKEL;
 
 // The rock a row is made of when nothing special is in the cell: used for ore hosts, back walls and unlit rock.
 export function hostOf(row) {
@@ -51,6 +57,9 @@ export function hostOf(row) {
   if (row < 176) return M.GABBRO;
   if (row < 179) return M.PERIDOTITE;
   if (row < 230) return M.GRANULITE;
+  if (row < 238) return M.ALLOY;
+  if (row < 268) return M.ECLOGITE;
+  if (row < 298) return M.BRIDGMANITE;
   return M.ALLOY;
 }
 
@@ -67,6 +76,9 @@ export const LAYERS = [
   { from: 176, name: 'Deep crust', sub: 'The olivine sill' },
   { from: 179, name: 'Deep crust', sub: 'Granulite' },
   { from: 230, name: 'Unsurveyed', sub: 'Also not rock' },
+  { from: 238, name: 'Mantle', sub: 'Eclogite' },
+  { from: 268, name: 'Mantle', sub: 'Bridgmanite' },
+  { from: 298, name: 'Unsurveyed', sub: 'The core' },
 ];
 
 export function layerAt(row) {

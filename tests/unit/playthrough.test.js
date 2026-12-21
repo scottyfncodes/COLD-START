@@ -25,3 +25,16 @@ for (const seed of [1, 42, 20261220]) {
     assert.ok(r.relays >= 4, `only ${r.relays} relays placed: the heat is not asking for them`);
   });
 }
+
+// Phase Three, from a new dig to the cold start. The bot keeps a wall between itself and the melt
+// where it can, and takes its chances where it cannot.
+for (const seed of [1, 7, 20261220]) {
+  test(`Phase Three can be finished from a new dig (seed ${seed})`, () => {
+    const r = play(seed, { maxSeconds: 120 * 60, until: 'start' });
+    assert.ok(r.done, `stuck at ${r.depth} m with ${JSON.stringify(r.marks)}`);
+    const phaseThree = r.seconds - r.marks.wheel;
+    assert.ok(phaseThree > 4 * 60 && phaseThree < 20 * 60, `Phase Three took ${phaseThree} s`);
+    for (const gate of ['mantle', 'core', 'start']) assert.ok(gate in r.marks, `never reached ${gate}`);
+    assert.equal(r.depth, 298);
+  });
+}

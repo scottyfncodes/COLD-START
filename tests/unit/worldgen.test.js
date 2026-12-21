@@ -26,8 +26,10 @@ test('the gates span the whole lease on every seed', () => {
       // the return line is plating from edge to edge, but for the one hatch column
       for (let y = WORLD.anomalyRow; y < WORLD.deepRow; y++) assert.equal(c[y * W + x], x === WORLD.hatchX ? M.HATCH : M.ALLOY);
       for (let y = WORLD.sill[0]; y <= WORLD.sill[1]; y++) assert.equal(c[y * W + x], M.PERIDOTITE);
-      for (let y = WORLD.valveRow; y < WORLD.rows; y++) assert.equal(c[y * W + x], M.ALLOY);
-      for (const y of [WORLD.anomalyRow - 1, WORLD.deepRow, WORLD.valveRow - 1]) assert.ok(![M.AIR, M.VOLATILE, M.BOULDER].includes(c[y * W + x]), `row ${y} is plain rock`);
+      // so is the supply line, but for the manway; the core housing has no way through at all
+      for (let y = WORLD.valveRow; y < WORLD.mantleRow; y++) assert.equal(c[y * W + x], x === WORLD.manX ? M.MANWAY : M.ALLOY);
+      for (let y = WORLD.coreRow; y < WORLD.rows; y++) assert.equal(c[y * W + x], M.ALLOY);
+      for (const y of [WORLD.anomalyRow - 1, WORLD.deepRow, WORLD.valveRow - 1, WORLD.mantleRow, WORLD.coreRow - 1]) assert.ok(![M.AIR, M.VOLATILE, M.BOULDER].includes(c[y * W + x]), `row ${y} is plain rock`);
     }
   }
 });

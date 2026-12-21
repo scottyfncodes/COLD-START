@@ -2,6 +2,7 @@
 // the things that are not rock. Deadpan, short, and never more than one message per beat.
 
 import { WORLD, TOOLS } from './config.js';
+import { M } from './materials.js';
 import { CATALOGUE, missing, RESOURCE_NAMES } from './economy.js';
 import { globalTemp, stageOf } from './climate.js';
 import { currentOrder } from './orders.js';
@@ -17,6 +18,8 @@ export const CURIOS = [
   { name: 'A rivet', text: 'Brass, the size of a dinner plate, and warm. It is not from anything of ours.', pay: 200 },
   { name: 'A lunch box', text: 'Under the return line, in rock nobody has been in. One sandwich. Geology dates the bread to a Tuesday.', pay: 320 },
   { name: 'A clipboard', text: 'A job sheet, mostly burnt. Legible: ISOLATE SUPPLY. REPLACE CORE. RESTORE SUPPLY. Only the first line is ticked.', pay: 480 },
+  { name: 'A thermos', text: 'Tea, with milk, still hot. Down here that proves nothing, and Forensics has asked us to stop bringing it up.', pay: 640 },
+  { name: 'A handwheel', text: 'Cast iron, orange paint: the valve’s own. Procedure says whoever shuts a valve takes the wheel with them, so nobody opens it behind them. Somebody has.', pay: 800 },
 ];
 
 function costLine(state, id) {
@@ -32,9 +35,16 @@ function costLine(state, id) {
 // What the HUD's NEXT line says: always the one thing that moves the dig forward.
 export function objective(state) {
   const s = state;
-  if (s.built.valve) {
+  if (s.flags.started) {
     const o = currentOrder(s);
-    return { title: `Purchase order No. ${o.n}`, detail: `${o.name} ${Math.min(s.stores[o.item], o.qty)}/${o.qty} · pays §${o.pay}. The valve is open. Phase Three is the core, and is pending everything.` };
+    if (!o) return { title: 'The core is running', detail: 'Next service is due in 4.5 billion years.' };
+    return { title: `Purchase order No. ${o.n}`, detail: `${o.name} ${Math.min(s.stores[o.item], o.qty)}/${o.qty} · pays §${o.pay}. The core is running. Next service is due in 4.5 billion years.` };
+  }
+  if (s.built.core) return { title: 'Start the core', detail: 'It went down on the hoist ahead of you and is fitted. The plate says how to start it from cold: strike once.' };
+  if (s.flags.core) return { title: 'Build the replacement core', detail: costLine(s, 'core') };
+  if (s.built.valve) {
+    if (s.maxDepth < WORLD.mantleRow) return { title: 'Take the manway', detail: 'Sixth column, right of the valve, straight down through the supply line. It unlatched when the valve opened.' };
+    return { title: 'Keep digging', detail: `Melt runs downhill and sets when it stops. Nickel is for the core. Relays carried: ${s.relayStock}. Placed: ${s.relays.length}.` };
   }
   if (s.flags.valve) return { title: 'Build the valve handwheel', detail: costLine(s, 'wheel') };
   if (s.tool >= 3) {
@@ -124,6 +134,27 @@ const BEATS = [
     text: 'Every thermometer on Earth has just ticked up at once. Meteorologists are calling it "a Tuesday". The Bureau is calling it Phase Two.' },
   { id: 'thaw', when: (s) => s.valveClock != null && s.clock - s.valveClock > 75, from: BROADCAST,
     text: 'The harbour ice is breaking up. The ferry has sounded its horn, and nobody will admit to telling it to.' },
+  // Phase Three
+  { id: 'manway', when: (s) => s.built.valve, from: DIRECTOR,
+    text: 'Valve open, and something beside it has unlatched: a manway, straight down through the supply line. Phase Three is funded. Phase Three is the core.' },
+  { id: 'mantle', when: (s) => s.maxDepth > WORLD.mantleRow, from: DIRECTOR,
+    text: 'You are in the mantle. Parts of it are liquid. Melt goes wherever you make room for it, and sets when it stops. Do not make room for it where you are standing.' },
+  { id: 'nickel', when: (s) => s.stores.nickel + s.stores.nickelBar > 0, from: DIRECTOR,
+    text: 'Nickel. The furnace will take it. Keep every bar: the old core was iron and nickel, and the Bureau has a feeling about what comes next.' },
+  { id: 'melt', when: (s) => s.stats.melts >= 1, from: DIRECTOR,
+    text: 'For the file: it was the mantle, it was liquid, and it was above you. Dig beside melt, never under it, and leave a wall between it and yourself.' },
+  { id: 'knock3', when: (s) => s.maxDepth >= WORLD.coreRow - 22 && !s.flags.started, from: DIRECTOR,
+    text: 'Seismology again. Directly under you something very large is turning over and not catching. Like a car on a cold morning.' },
+  { id: 'core', when: (s) => s.flags.core, from: DIRECTOR,
+    text: 'That is it. That is the core. ...It is a good deal closer than the brochure said. Read me the plate.' },
+  { id: 'coreBuilt', when: (s) => s.built.core, from: DIRECTOR,
+    text: 'One core, iron and nickel, built to the plate, gone down on the hoist. Nobody here has ever started a planet. The instructions are two words long. Go and follow them.' },
+  { id: 'started', when: (s) => s.flags.started, from: BROADCAST,
+    text: 'Every thermometer on Earth is rising, and this time it is not stopping at chilly. The Bureau has issued a statement. The statement is one exclamation mark.' },
+  { id: 'timesheet', when: (s) => s.startClock != null && s.clock - s.startClock > 45, from: DIRECTOR,
+    text: 'One more thing. Somebody clocked out on the site timesheet a minute ago. It was not you. Accounts has decided not to look into it.' },
+  { id: 'spring', when: (s) => s.startClock != null && s.clock - s.startClock > 150, from: BROADCAST,
+    text: 'The harbour is open water. Skating is cancelled. Morale, against all modelling, has improved.' },
   // The surface, on its own clock
   { id: 's1', when: (s) => !s.built.valve && stageOf(globalTemp(s)) >= 1, from: BROADCAST,
     text: 'First hard frost recorded at every station at once. Gardeners are advised to lower their expectations.' },
@@ -159,7 +190,10 @@ export function recordCurio(state, n) {
 }
 
 // What to say when the tool bounces.
-export function refusal(mat, need, state) {
+export function refusal(mat, need, state, row = 0) {
+  if (mat === M.MELT) return 'Melt. Go round it, or wait for it to set.';
+  if (mat === M.MANWAY) return 'Manway, interlocked. It opens when the valve does.';
+  if (row >= WORLD.coreRow) return state.flags.started ? 'Running. Leave it alone.' : 'The old core. Spent. It wants replacing.';
   if (need >= 99) return 'That is not rock.';
   const tool = TOOLS[need];
   return `${TOOLS[state.tool].name} will not dig this. Needs: ${tool.name.toLowerCase()}.`;
