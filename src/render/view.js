@@ -43,12 +43,17 @@ export function createView(canvas, assets, sim) {
   scene.add(flash);
 
   // the discharge where the tool meets the thing that is not rock: a 6 x 6 flipbook, 32 frames
-  const energyTex = assets.energy.clone(); energyTex.needsUpdate = true; const EN = { cols: 6, rows: 6, frames: 32, fps: 24, ...(assets.energyInfo || {}) };
-  energyTex.repeat.set(1 / EN.cols, 1 / EN.rows);
-  const energy = new THREE.Sprite(new THREE.SpriteMaterial({ map: energyTex, color: '#ffcf9a', blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true, opacity: 0 }));
+  const EN = { cols: 6, rows: 6, frames: 32, fps: 24, ...(assets.energyInfo || {}) };
+  let energyTex = null;                     // arrives after the title; until then there is no discharge to show
+  const energy = new THREE.Sprite(new THREE.SpriteMaterial({ color: '#ffcf9a', blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true, opacity: 0 }));
   energy.visible = false; energy.renderOrder = 5;
   scene.add(energy);
   let energyT = -1;
+  assets.energyLater.then((tex) => {
+    if (!tex) return;
+    tex.repeat.set(1 / EN.cols, 1 / EN.rows);
+    energyTex = tex; energy.material.map = tex; energy.material.needsUpdate = true;
+  });
 
   const cam = { x: 0, y: 2, dist: 24, lookY: 2, aspect: 1, halfH: 8 };
   let time = 0, quality = 1, wasEnding = false, startWas = -1;
@@ -212,6 +217,9 @@ export function createView(canvas, assets, sim) {
   return {
     renderer, scene, camera, fx,
     resize, onEvents,
+    // Build every shader before the first frame is asked for. Where the browser can compile off the main
+    // thread this does not hold the page up; either way it happens behind the loading bar, not the title.
+    precompile() { return Promise.race([renderer.compileAsync(scene, camera), new Promise((ok) => setTimeout(ok, 8000))]); },
     setQuality(q) { quality = q; resize(); },
     markDirty() { blocks.markDirty(); },
     snapCamera() { updateCamera(0, true); },
@@ -263,7 +271,7 @@ export function createView(canvas, assets, sim) {
       });
       flash.intensity *= Math.exp(-dt * 12);
 
-      if (energyT >= 0) {
+      if (energyT >= 0 && energyTex) {
         energyT += dt;
         const life = 3.2, frame = Math.floor(energyT * EN.fps) % EN.frames;
         energyTex.offset.set((frame % EN.cols) / EN.cols, 1 - (Math.floor(frame / EN.cols) + 1) / EN.rows);

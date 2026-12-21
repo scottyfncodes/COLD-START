@@ -13,6 +13,7 @@ export function createInput(surface, stickEl) {
   const stick = { active: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0 };
   let hoist = false, charge = false, relay = false;
   let lastDir = { dx: 0, dy: 0 }, lastDirAt = -1e9;
+  let latched = null;              // a direction given since the last read, in case it is gone again before the next
   const knob = stickEl.querySelector('.stick-knob');
 
   function showStick() {
@@ -21,6 +22,11 @@ export function createInput(surface, stickEl) {
     stickEl.style.transform = `translate(${stick.ox}px, ${stick.oy}px)`;
     const len = Math.hypot(stick.dx, stick.dy), max = 44, k = len > max ? max / len : 1;
     knob.style.transform = `translate(${stick.dx * k}px, ${stick.dy * k}px)`;
+  }
+
+  function stickDir() {
+    if (Math.hypot(stick.dx, stick.dy) <= FEEL.stick_deadzone_px) return null;
+    return Math.abs(stick.dx) > Math.abs(stick.dy) ? { dx: Math.sign(stick.dx), dy: 0 } : { dx: 0, dy: Math.sign(stick.dy) };
   }
 
   surface.addEventListener('pointerdown', (e) => {
@@ -36,6 +42,8 @@ export function createInput(surface, stickEl) {
     // let the stick origin trail the thumb so a long drag never pins it
     const len = Math.hypot(stick.dx, stick.dy), max = 70;
     if (len > max) { stick.ox += stick.dx * (1 - max / len); stick.oy += stick.dy * (1 - max / len); stick.dx *= max / len; stick.dy *= max / len; }
+    const dir = stickDir();
+    if (dir) latched = dir;
     showStick();
   });
   const end = (e) => {
@@ -50,7 +58,7 @@ export function createInput(surface, stickEl) {
   window.addEventListener('keydown', (e) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target instanceof HTMLElement && e.target.closest('button, a, input')) { if (e.code === 'Space' || e.code === 'Enter') return; }
-    if (KEYS[e.code]) { if (!held.includes(e.code)) held.push(e.code); e.preventDefault(); }
+    if (KEYS[e.code]) { if (!held.includes(e.code)) held.push(e.code); latched = { dx: KEYS[e.code][0], dy: KEYS[e.code][1] }; e.preventDefault(); }
     else if (e.code === 'Space') { hoist = true; e.preventDefault(); }
     else if (e.code === 'KeyE') { charge = true; }
     else if (e.code === 'KeyR') { relay = true; }
@@ -67,18 +75,16 @@ export function createInput(surface, stickEl) {
     read(now) {
       let dx = 0, dy = 0;
       if (held.length) [dx, dy] = KEYS[held[held.length - 1]];
-      else if (stick.active) {
-        const len = Math.hypot(stick.dx, stick.dy);
-        if (len > FEEL.stick_deadzone_px) {
-          if (Math.abs(stick.dx) > Math.abs(stick.dy)) dx = Math.sign(stick.dx); else dy = Math.sign(stick.dy);
-        }
-      }
+      else if (stick.active) ({ dx, dy } = stickDir() || { dx: 0, dy: 0 });
+      // a flick or a key tap that began and ended inside one frame was never seen held: it counts from now
+      if (!dx && !dy && latched) ({ dx, dy } = latched);
+      latched = null;
       if (dx || dy) { lastDir = { dx, dy }; lastDirAt = now; }
       else if (now - lastDirAt < FEEL.input_buffer_ms) ({ dx, dy } = lastDir);
       const out = { dx, dy, hoist, charge, relay };
       hoist = false; charge = false; relay = false;
       return out;
     },
-    clear() { held.length = 0; stick.active = false; hoist = charge = relay = false; lastDirAt = -1e9; showStick(); },
+    clear() { held.length = 0; stick.active = false; hoist = charge = relay = false; lastDirAt = -1e9; latched = null; showStick(); },
   };
 }

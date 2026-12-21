@@ -352,6 +352,87 @@ test('everything on the page sits inside the main landmark', async () => {
   await context.close();
 });
 
+test('the title waits for the first picture, and nothing is built after it', async () => {
+  const context = await browser.newContext({ viewport: PHONE, hasTouch: true });
+  opened.add(context);
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const S = window.__boot = { programs: 0, draws: 0, drawsAtTitle: -1 };
+    const P = WebGL2RenderingContext.prototype;
+    const link = P.linkProgram; P.linkProgram = function (...a) { S.programs++; return link.apply(this, a); };
+    for (const n of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const f = P[n]; P[n] = function (...a) { S.draws++; return f.apply(this, a); }; }
+    new MutationObserver(() => { const t = document.getElementById('title'); if (t && !t.hidden && S.drawsAtTitle < 0) S.drawsAtTitle = S.draws; }).observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  });
+  await page.goto(base);
+  await ready(page);
+  const atTitle = await page.evaluate(() => ({ ...window.__boot }));
+  assert.ok(atTitle.drawsAtTitle > 0, 'the scene behind the title was drawn before the title was offered');
+  await page.click('#btn-start');
+  await page.keyboard.down('ArrowDown');
+  await page.waitForFunction(() => window.__game.blocksDug >= 2, null, { timeout: 30000 });
+  await page.keyboard.up('ArrowDown');
+  assert.equal(await page.evaluate(() => window.__boot.programs), atTitle.programs, 'beginning the dig builds no shader');
+  await context.close();
+});
+
+test('the dig starts, and the return line is revealed, without the discharge effect', { skip: !!process.env.BASE_URL }, async () => {
+  const context = await browser.newContext({ viewport: PHONE });
+  opened.add(context);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route('**/energy_flipbook.png', (r) => r.abort());
+  await page.goto(base);
+  await ready(page);
+  await page.click('#btn-start');
+  await page.evaluate(() => window.__game.debug.scene('anomaly'));
+  await page.waitForFunction(() => window.__game.anomalyRevealed === true, null, { timeout: 60000 });
+  await page.waitForSelector('#report[data-open]', { timeout: 60000 });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('a flick that is over before the next frame still lands a strike, even through a late frame', async () => {
+  const context = await browser.newContext({ viewport: PHONE, hasTouch: true });
+  opened.add(context);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // the page's frames arrive on a clock the test sets: steady, except where it asks for a late one
+  await page.addInitScript(() => {
+    const raf = window.requestAnimationFrame.bind(window);
+    let real = -1, t = 0;
+    window.__frames = [];
+    window.requestAnimationFrame = (cb) => raf((now) => {
+      if (now !== real) { real = now; t = t ? t + (window.__frames.shift() ?? 1000 / 60) : performance.now(); }
+      cb(t);
+    });
+  });
+  await page.goto(base);
+  await ready(page);
+  await page.click('#btn-start');
+  await page.waitForFunction(() => window.__game.state === 'playing');
+  const frames = (n) => page.evaluate((n) => new Promise((ok) => {
+    const tick = () => (n-- > 0 ? requestAnimationFrame(tick) : ok());
+    tick();
+  }), n);
+  await frames(30);
+  // down, across the dead zone and up again inside one task: no frame ever sees the thumb held.
+  // The frame that notices it is on time, and the one after comes late, as one does when a phone hitches.
+  const flick = () => page.evaluate(() => {
+    const c = document.getElementById('view');
+    const ev = (type, y) => c.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: 195, clientY: y, bubbles: true, cancelable: true }));
+    ev('pointerdown', 330); ev('pointermove', 400); ev('pointerup', 400);
+    window.__frames = [1000 / 60, 180];
+  });
+  // frozen topsoil takes two strikes of the shovel
+  for (let i = 0; i < 2; i++) { await flick(); await frames(40); }
+  assert.equal((await game(page)).dug, 1, 'two flicks, two strikes, one block');
+  // a made-up pointer cannot be captured, which the browser reports; nothing else may go wrong
+  assert.deepEqual(errors.filter((e) => !/setPointerCapture/.test(e)), []);
+  await context.close();
+});
+
 test('a missing asset ends in a readable notice, not a blank screen', { skip: !!process.env.BASE_URL }, async () => {
   const context = await browser.newContext({ viewport: PHONE });
   opened.add(context);
