@@ -241,6 +241,75 @@ test('Phase Three: the core is found, replaced and started cold, and the lease r
   await context.close();
 });
 
+test('a thumb pushed at melt gets a notice that stays clear of the buttons, and no incident', async () => {
+  const { context, page, errors } = await open(PHONE, { touch: true });
+  await ready(page);
+  await page.click('#btn-start');
+  await page.evaluate(() => window.__game.debug.scene('mantle'));
+  await page.waitForFunction(() => window.__game.depth === 257);
+  // a drag to the right and held: through a metre of rock and into the side of the pocket
+  await page.mouse.move(195, 420); await page.mouse.down(); await page.mouse.move(255, 420, { steps: 4 });
+  await page.waitForFunction(() => /^Melt\./.test(document.getElementById('hint').textContent) && !document.getElementById('hint').hidden, null, { timeout: 30000 });
+  const clear = await page.evaluate(() => {
+    const h = document.getElementById('hint').getBoundingClientRect();
+    return [...document.querySelectorAll('.actions button:not([hidden]), #btn-menu')].every((b) => { const r = b.getBoundingClientRect(); return h.right <= r.left || h.left >= r.right || h.bottom <= r.top || h.top >= r.bottom; }) && h.left >= 0 && h.right <= window.innerWidth;
+  });
+  assert.ok(clear, 'the notice is not under the relay or hoist buttons');
+  // the thumb stays down while the skin sets, breaks and the melt above comes down: the digger is not under it
+  await page.waitForFunction(() => /Melt is moving/.test(document.getElementById('hint').textContent), null, { timeout: 60000 });
+  await page.waitForTimeout(1500);
+  await page.mouse.up();
+  assert.equal((await game(page)).state, 'playing');
+  assert.equal(await page.isVisible('#incident'), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('the cold start survives being closed half way through', async () => {
+  const { context, page, errors } = await open(PHONE, { touch: true });
+  await ready(page);
+  await page.click('#btn-start');
+  await page.evaluate(() => window.__game.debug.scene('start'));
+  await page.waitForFunction(() => window.__game.state === 'reveal');
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.textContent('#title-status'), 'Running');
+  // picking the dig back up goes straight to the report that was owed
+  await page.click('#btn-start');
+  await page.waitForSelector('#report[data-open]', { timeout: 30000 });
+  assert.match(await page.textContent('#report-title'), /Earth is running/);
+  await page.click('#btn-report-close');
+  await page.waitForFunction(() => window.__game.state === 'playing' && window.__game.depth === 298);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('arriving somewhere new does not rebuild every material on screen', async () => {
+  const context = await browser.newContext({ viewport: PHONE, hasTouch: true });
+  opened.add(context);
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.__links = 0;
+    const link = WebGL2RenderingContext.prototype.linkProgram;
+    WebGL2RenderingContext.prototype.linkProgram = function (...a) { window.__links++; return link.apply(this, a); };
+  });
+  await page.goto(base);
+  await ready(page);
+  await page.click('#btn-start');
+  const settle = async () => { await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok))))); return page.evaluate(() => window.__links); };
+  await page.evaluate(() => window.__game.debug.scene('dig'));
+  let links = await settle();
+  // each of these puts a different set of lamps in view: the return line, melt, the core, the camp and its furnace.
+  // A place may bring a material or two of its own; what it must not do is send everything already drawn back to be rebuilt.
+  for (const scene of ['anomaly', 'deep', 'melt', 'core', 'works', 'dig']) {
+    await page.evaluate((s) => window.__game.debug.scene(s), scene);
+    const now = await settle();
+    assert.ok(now - links <= 5, `${scene}: ${now - links} shader programs built on arrival`);
+    links = now;
+  }
+  await context.close();
+});
+
 test('a missing asset ends in a readable notice, not a blank screen', { skip: !!process.env.BASE_URL }, async () => {
   const context = await browser.newContext({ viewport: PHONE });
   opened.add(context);

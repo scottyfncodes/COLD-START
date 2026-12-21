@@ -9,6 +9,7 @@ import { createDigger } from './digger.js';
 import { createFx } from './fx.js';
 import { createSurface } from './surface.js';
 import { createAnomaly } from './anomaly.js';
+import { createRig } from './rig.js';
 
 const W = WORLD.width;
 const FOV = 38;
@@ -28,10 +29,11 @@ export function createView(canvas, assets, sim) {
   if (assets.skyCube) { scene.environment = assets.skyCube; scene.environmentIntensity = 0.35; }
 
   const fx = createFx(scene);
-  const surface = createSurface(scene, assets, fx);
+  const rig = createRig(scene);
+  const surface = createSurface(scene, assets, fx, rig);
   const blocks = createBlocks(scene, assets, state);
   const digger = createDigger(scene);
-  const anomaly = createAnomaly(scene);
+  const anomaly = createAnomaly(scene, rig);
 
   // charges waiting on their fuse
   const chargeGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.3, 8);
@@ -49,7 +51,7 @@ export function createView(canvas, assets, sim) {
   let energyT = -1;
 
   const cam = { x: 0, y: 2, dist: 24, lookY: 2, aspect: 1, halfH: 8 };
-  let time = 0, quality = 1, wasEnding = false;
+  let time = 0, quality = 1, wasEnding = false, startWas = -1;
   // the last seconds of the cold start are watched from the surface
   const ending = () => sim.rt.mode === 'reveal' && sim.rt.revealKey === 'start' && sim.rt.revealT >= START.cut_s;
 
@@ -156,9 +158,12 @@ export function createView(canvas, assets, sim) {
       lookY = portrait ? 3.1 : 1.6; lift = 2.4;
       lookX = Math.sin(time * 0.12) * 0.25;
     } else if (ending()) {
-      // the camp, framed as the title has it: this is where the dig started
-      dist = distanceFor(portrait ? 12.5 : 22) * (portrait ? 1 : 0.92);
-      lookY = portrait ? 4.4 : 2.4; lift = 2.4;
+      // the camp, framed as the title has it: this is where the dig started. Then, slowly, in on the
+      // project board, which by the time the report arrives can be read.
+      const push = THREE.MathUtils.smootherstep((rt.revealT - START.cut_s) / (START.report_s - START.cut_s), 0, 1);
+      dist = distanceFor(portrait ? 12.5 : 22) * (portrait ? 1 : 0.92) * (1 - push * (portrait ? 0.42 : 0.36));
+      lookX = push * (portrait ? 2.1 : 2.6);
+      lookY = THREE.MathUtils.lerp(portrait ? 4.4 : 2.4, portrait ? 2.9 : 2.2, push); lift = 2.4;
     } else if (mode === 'reveal' && rt.revealKey === 'start') {
       // the whole wheel, or as much of it as the screen will hold, while it catches
       const out = THREE.MathUtils.smootherstep(Math.min(1, rt.revealT / 3.2), 0, 1);
@@ -226,9 +231,18 @@ export function createView(canvas, assets, sim) {
       blocks.setFreeze(freeze); blocks.setSpring(spring01(temp));
       const top = ending();
       blocks.update(dt, sim, time);
+      for (const l of rig) l.intensity = 0;          // whoever is in view claims them below
       digger.update(dt, sim, time);
       surface.update(dt, time, freeze, state, sim, top ? 0 : depth01, spring01(temp));
       anomaly.update(time, dt, sim, cam.lookY);
+      // each time the new core turns over, and when it catches, the picture feels it, however far back the camera is
+      const startT = sim.rt.mode === 'reveal' && sim.rt.revealKey === 'start' ? sim.rt.revealT : -1;
+      if (startT > startWas) {
+        const scale = cam.dist / distanceFor(LEASE_VIEW);
+        for (const t of START.turns_s) if (startWas < t && startT >= t) fx.kick(0.12 * scale);
+        if (startWas < START.catch_s && startT >= START.catch_s) fx.kick(0.3 * scale);
+      }
+      startWas = startT;
       fx.update(dt);
 
       // charges

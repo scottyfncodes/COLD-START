@@ -72,7 +72,7 @@ export function createUi({ sim, view, settings, career, actions }) {
   let shownFunding = state.funding, packSig = '', objSig = '', campSig = '', storesSig = '', logSig = '', recordSig = '';
   let tab = 'catalogue', menuOpen = false, confirmNew = 0, introHint = false;
   const radio = { queue: [], t: 0 };
-  let hintT = 0, titleT = 0, deepHint = false;
+  let hintT = 0, warnT = 0, titleT = 0, deepHint = false;
 
   // ---- hints and radio ----
   function hint(text, seconds = 2.6) {
@@ -340,7 +340,7 @@ export function createUi({ sim, view, settings, career, actions }) {
     },
     reset() {
       shownFunding = state.funding; packSig = objSig = campSig = storesSig = logSig = recordSig = ''; introHint = false;
-      radio.queue.length = 0; radio.t = 0; hintT = 0; deepHint = false; show(dom.radio, false);
+      radio.queue.length = 0; radio.t = 0; hintT = 0; warnT = 0; deepHint = false; show(dom.radio, false);
     },
     menuOpen: () => menuOpen,
     closeMenu() { if (menuOpen) openMenu(false); },
@@ -354,7 +354,8 @@ export function createUi({ sim, view, settings, career, actions }) {
             dom['btn-hoist'].classList.remove('pulse'); void dom['btn-hoist'].offsetWidth; dom['btn-hoist'].classList.add('pulse');
             break;
           case 'packRefuse': hint('Pack full. Hoist to unload.'); break;
-          case 'clank': hint(refusal(e.mat, e.need, state, e.y)); break;
+          // a pick still swinging does not talk over a warning about what is moving
+          case 'clank': if (warnT <= 0) hint(refusal(e.mat, e.need, state, e.y)); break;
           case 'water': hint(state.built.pump ? 'Flooded. The pump is working on it.' : 'Flooded. Needs the dewatering pump.'); break;
           case 'boundary': hint('Edge of the lease. The Bureau rented seven metres.'); break;
           case 'depth': {
@@ -366,7 +367,7 @@ export function createUi({ sim, view, settings, career, actions }) {
           case 'relayNone': hint('No relays carried. They are in the catalogue.', 3); break;
           case 'heatWarn': hint(e.level > 1 ? 'Too hot. Get back to cooled rock, or place a relay.' : 'Uncooled rock. Heat is building.', 3); break;
           case 'seamLit': hint('Volatile seam lit. Stand clear.', 1.6); break;
-          case 'meltFlow': if (e.wake) hint('Melt is moving. Do not be under it.', 2.4); break;
+          case 'meltFlow': if (e.wake) { hint('Melt is moving. Do not be under it.', 2.4); warnT = 2.4; } break;
           case 'closeCall': hint(`Near miss logged. Hazard pay §${e.pay}.`, 3); break;
           case 'unload': hint(`Unloaded ${e.total} to stores. Royalty §${e.royalty}.`, 2.2); break;
           case 'incident':
@@ -476,6 +477,7 @@ export function createUi({ sim, view, settings, career, actions }) {
 
       // hint and radio timers
       if (hintT > 0) { hintT -= dt; if (hintT <= 0) hintT = 0; }
+      if (warnT > 0) warnT -= dt;
       show(dom.hint, hintT > 0 && playing);
       const canTalk = playing || mode === 'descending' || mode === 'hoisting';
       if (radio.t > 0) { radio.t -= dt; if (radio.t <= 0) { show(dom.radio, false); radio.t = -0.6; } }

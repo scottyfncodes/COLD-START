@@ -2,7 +2,7 @@
 // bottom, the cold start, and a Phase Two save carried into all of it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WORLD, MANTLE, CLIMATE, PULSE } from '../../src/game/config.js';
+import { WORLD, MANTLE, CLIMATE, PULSE, START } from '../../src/game/config.js';
 import { M, layerAt, hostOf } from '../../src/game/materials.js';
 import { newState, serialize, deserialize } from '../../src/game/state.js';
 import { generate, countOf, openManway, CURIO_ROWS } from '../../src/game/worldgen.js';
@@ -125,6 +125,32 @@ test('melt runs down into whatever is opened under it, and lands on whoever open
   assert.match(advanceStory(s).map((e) => e.text).join(' '), /never under it/);
 });
 
+test('a direction still held from the dig does not walk the digger under melt it has just let down', () => {
+  // two metres along from the shaft: a metre of set crust with liquid sitting on top of it, sealed in rock
+  const { s, sim } = inMantle(250, (st) => { st.cells[idx(X + 2, 250)] = M.BASALT; st.cells[idx(X + 2, 249)] = M.MELT; });
+  // a thumb that never lifts: the rock goes, the crust goes, the melt comes down into the gap, and the digger is not in it
+  const ev = run(sim, RIGHT, 8, (seen) => seen.some((e) => e.type === 'clank' && e.mat === M.MELT));
+  assert.ok(ev.some((e) => e.type === 'break' && e.x === X + 2 && e.y === 250));
+  assert.ok(ev.some((e) => e.type === 'meltFlow' && e.wake));
+  assert.equal(has(ev, 'incident'), false);
+  assert.deepEqual([sim.rt.cx, sim.rt.mode, s.stats.melts, s.cells[idx(X + 2, 250)]], [X + 1, 'playing', 0, M.MELT]);
+  // left to stand in the open it sets, and the same thumb then digs through what is only rock
+  run(sim, RIGHT, MANTLE.melt_set_s + 3, () => sim.rt.cx === X + 2);
+  assert.deepEqual([sim.rt.cx, sim.rt.mode, s.stats.melts], [X + 2, 'playing', 0]);
+});
+
+test('letting go and pressing again is a decision, and the digger acts on it', () => {
+  const { sim } = inMantle(250, (st) => { st.cells[idx(X + 2, 250)] = M.BASALT; st.cells[idx(X + 2, 249)] = M.MELT; });
+  run(sim, RIGHT, 8, (seen) => seen.some((e) => e.type === 'break' && e.x === X + 2));
+  assert.deepEqual(sim.rt.holdOff, { dx: 1, dy: 0 });
+  run(sim, NONE, 0.25);
+  assert.equal(sim.rt.holdOff, null);
+  // rock with nothing on top of it is walked into as it always was
+  const plain = inMantle(250, (st) => { st.cells[idx(X + 2, 250)] = M.BASALT; });
+  run(plain.sim, RIGHT, 8, () => plain.sim.rt.cx === X + 2);
+  assert.equal(plain.sim.rt.cx, X + 2);
+});
+
 test('a wall left standing keeps the melt where it is', () => {
   // the same pocket two columns over: one metre of rock between it and the shaft
   const { s, sim } = inMantle(250, (st) => { st.cells[idx(X + 2, 250)] = M.MELT; st.cells[idx(X + 2, 249)] = M.MELT; });
@@ -139,7 +165,7 @@ test('melt cannot be dug, and sets to basalt once it has stopped in the open', (
   // standing on the pocket with its roof off: the tool will not take it
   const ev = run(sim, DOWN, 1);
   assert.ok(ev.some((e) => e.type === 'clank' && e.mat === M.MELT));
-  assert.match(refusal(M.MELT, 99, s, 251), /wait for it to set/);
+  assert.match(refusal(M.MELT, 99, s, 251), /never under/);
   assert.equal(sim.rt.mode, 'playing', 'a skinned-over pocket holds a digger');
   // but open to the air it sets, a metre at a time, and basalt can be dug
   const set = run(sim, NONE, MANTLE.melt_set_s + 0.5);
@@ -300,4 +326,13 @@ test('the objective walks Phase Three in order', () => {
   s.flags.started = true; s.startClock = 20;
   assert.match(objective(s).title, /Purchase order/);
   assert.match(objective(s).detail, /core is running/);
+});
+
+test('the ending keeps its order: two turns, the catch, the cut, the thaw, then the report', () => {
+  const [first, second] = START.turns_s;
+  assert.ok(0 < first && first + 0.5 <= second && second + 0.5 <= START.catch_s, 'each attempt is over before the next');
+  assert.ok(START.catch_s + 2 <= START.cut_s, 'the wheel is seen running before the cut');
+  // the camp has finished thawing before the report covers it
+  assert.ok(CLIMATE.start_delay_s >= START.cut_s, 'the thaw is seen from the surface, not missed underground');
+  assert.ok(CLIMATE.start_delay_s + CLIMATE.start_rise_s <= START.report_s - 1);
 });

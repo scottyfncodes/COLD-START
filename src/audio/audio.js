@@ -3,6 +3,7 @@
 // no two strikes are identical. Everything starts on the first touch, as browsers require.
 
 import { MATERIALS } from '../game/materials.js';
+import { START } from '../game/config.js';
 
 // Each sound by its real path. Older Safari cannot decode Ogg Vorbis, so the same sound sits beside it as AAC.
 const SOUNDS = {
@@ -26,7 +27,11 @@ export function createAudio(settings) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
     ctx = new AC();
-    master = ctx.createGain(); master.gain.value = settings.sound ? 1 : 0; master.connect(ctx.destination);
+    // a limiter on the way out: the loud moments stack several sounds, and clipping is the one thing they must not do
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -9; limiter.knee.value = 6; limiter.ratio.value = 12; limiter.attack.value = 0.003; limiter.release.value = 0.2;
+    limiter.connect(ctx.destination);
+    master = ctx.createGain(); master.gain.value = settings.sound ? 1 : 0; master.connect(limiter);
     sfx = ctx.createGain(); sfx.gain.value = 0.9; sfx.connect(master);
     musicGain = ctx.createGain(); musicGain.gain.value = 0; musicGain.connect(master);
     caveGain = ctx.createGain(); caveGain.gain.value = 0; caveGain.connect(master);
@@ -59,11 +64,11 @@ export function createAudio(settings) {
     src.buffer = buffers[name]; src.loop = true; src.connect(gain); src.start();
   }
 
-  function play(name, { volume = 1, rate = 1 } = {}) {
+  function play(name, { volume = 1, rate = 1, delay = 0 } = {}) {
     if (!ctx || !buffers[name]) return;
     const src = ctx.createBufferSource(); src.buffer = buffers[name]; src.playbackRate.value = rate;
     const g = ctx.createGain(); g.gain.value = volume;
-    src.connect(g); g.connect(sfx); src.start();
+    src.connect(g); g.connect(sfx); src.start(ctx.currentTime + delay);
   }
 
   // A filtered noise burst with an optional pitched body: the raw material of every strike.
@@ -105,20 +110,45 @@ export function createAudio(settings) {
     burst({ type: 'bandpass', freq: vary(5200), q: 8, dur: 0.14, volume: 0.15 });
   }
 
-  // A big engine turning over: two short low growls. The old core does this on its own, and the new
-  // one does it twice before it catches.
-  function turnOver(delay = 0, volume = 0.5) {
-    for (const d of [0, 0.2]) burst({ freq: 150, dur: 0.17, volume: volume * 0.6, tone: 52, toneDur: 0.18, toneVol: volume, toneSweep: 1.25, delay: delay + d });
+  // The voice of a big machine: detuned saws through a low-pass. Saws, not sines, because a phone
+  // speaker plays nothing under about 200 Hz and it is the harmonics that carry the pitch there.
+  // swell: build to the end and stop dead, instead of striking and dying away.
+  function growl({ delay = 0, dur = 0.17, from = 52, to = 65, volume = 0.5, open = 700, openTo = open, swell = false }) {
+    if (!ctx) return;
+    const t = ctx.currentTime + delay;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.8;
+    f.frequency.setValueAtTime(open, t); f.frequency.exponentialRampToValueAtTime(openTo, t + dur);
+    const g = ctx.createGain();
+    if (swell) { g.gain.setValueAtTime(volume * 0.12, t); g.gain.exponentialRampToValueAtTime(volume, t + dur - 0.05); g.gain.linearRampToValueAtTime(0, t + dur); }
+    else { g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(volume, t + Math.min(0.03, dur * 0.2)); g.gain.exponentialRampToValueAtTime(0.001, t + dur); }
+    f.connect(g); g.connect(sfx);
+    for (const voice of [1, 1.012, 2.005]) {
+      const o = ctx.createOscillator(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(from * voice, t); o.frequency.exponentialRampToValueAtTime(to * voice, t + dur);
+      o.connect(f); o.start(t); o.stop(t + dur + 0.02);
+    }
   }
 
-  // The cold start, timed to the picture: it turns over twice, catches, runs up, and is left running.
+  // A big engine turning over: two short growls. The old core does this on its own, and the new one
+  // does it twice before it catches. pitch: 1 as it is; a little more when it very nearly has it.
+  function turnOver(delay = 0, volume = 0.5, pitch = 1) {
+    for (const d of [0, 0.2]) {
+      growl({ delay: delay + d, from: 52 * pitch, to: 66 * pitch, volume: volume * 0.55 });
+      burst({ freq: 150, dur: 0.17, volume: volume * 0.4, tone: 52 * pitch, toneDur: 0.18, toneVol: volume * 0.6, toneSweep: 1.25, delay: delay + d });
+    }
+  }
+
+  // The cold start, timed to the picture (START): it turns over twice, catches, and runs up until the cut.
   function coldStart() {
     clank();
-    turnOver(0.7, 0.7); turnOver(1.5, 0.8);
-    burst({ freq: 200, dur: 0.5, volume: 0.6, tone: 60, toneDur: 0.5, toneVol: 0.9, toneSweep: 1.6, delay: 2.4 });        // it catches
-    burst({ freq: 300, dur: 4, volume: 0.35, tone: 55, toneDur: 4.2, toneVol: 0.8, toneSweep: 4, sweep: 6, delay: 2.6 }); // and runs up
-    for (let i = 0; i < 4; i++) burst({ type: 'bandpass', freq: 900 + i * 300, q: 6, dur: 0.5, volume: 0.16, tone: 330 * 2 ** (i / 3), toneDur: 0.9, toneVol: 0.22, toneSweep: 1, delay: 2.8 + i * 0.5 });
-    setTimeout(() => play('powerup', { volume: 0.6, rate: 0.6 }), 2400);
+    START.turns_s.forEach((t, i) => turnOver(t, 0.75 + i * 0.1, 1 + i * 0.14));
+    const c = START.catch_s;
+    growl({ delay: c, dur: 0.7, from: 58, to: 132, volume: 0.6, open: 500, openTo: 1900 });                          // it catches
+    burst({ type: 'bandpass', freq: 420, q: 0.9, dur: 0.6, volume: 0.4, sweep: 2.2, tone: 60, toneDur: 0.5, toneVol: 0.5, toneSweep: 1.6, delay: c });
+    play('powerup', { volume: 0.45, rate: 0.6, delay: c });
+    growl({ delay: c + 0.3, dur: START.cut_s - c - 0.3, from: 66, to: 236, volume: 0.42, open: 420, openTo: 3400, swell: true });   // and runs up
+    // one note for each ring as it lights
+    for (let i = 0; i < 4; i++) burst({ type: 'bandpass', freq: 900 + i * 300, q: 6, dur: 0.5, volume: 0.14, tone: 330 * 2 ** (i / 3), toneDur: 0.9, toneVol: 0.2, toneSweep: 1, delay: c + 0.4 + i * 0.5 });
   }
 
   function updateDrill() {
@@ -141,10 +171,11 @@ export function createAudio(settings) {
 
   return {
     // Called from the first user gesture.
-    unlock() { if (ensure()) { if (ctx.state === 'suspended') ctx.resume(); load(); } },
+    // not only 'suspended': a phone call or the lock screen leaves iOS Safari in a state of its own, 'interrupted'
+    unlock() { if (ensure()) { if (ctx.state !== 'running') ctx.resume(); load(); } },
     setSound(on) { settings.sound = on; if (master) master.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.05); },
     suspend() { if (ctx && ctx.state === 'running') ctx.suspend(); },
-    resume() { if (ctx && ctx.state === 'suspended') ctx.resume(); },
+    resume() { if (ctx && ctx.state !== 'running') ctx.resume(); },
     ui() { play('click', { volume: 0.5 }); },
     // depth01: 0 on the surface, 1 underground. freeze: 0..1. onTitle: music up.
     mix(depth01, freeze, mode) {
