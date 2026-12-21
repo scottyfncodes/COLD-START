@@ -126,6 +126,7 @@ export function createBlocks(scene, assets, state) {
   const melt = mesh(new THREE.BoxGeometry(1, 1, 0.98), meltMat, 160);
   const meltGlow = new THREE.PointLight('#ff7a2a', 0, 9, 1.6);
   group.add(meltGlow);
+  let meltLit = false;        // the light stays in the scene and goes dark: see rig.js
   const relayGeo = mergeGeometries([new THREE.BoxGeometry(0.3, 0.42, 0.16), new THREE.TorusGeometry(0.1, 0.025, 6, 14).translate(0, 0.04, 0.09)]);
   const relayMat = new THREE.MeshStandardMaterial({ color: '#9fd8ee', roughness: 0.35, metalness: 0.6, emissive: '#35b8ff', emissiveIntensity: 1.2 });
   const relays = mesh(relayGeo, relayMat, 64);
@@ -180,8 +181,9 @@ export function createBlocks(scene, assets, state) {
   // Shaft cable, pump main and thermal riser.
   const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 5), new THREE.MeshStandardMaterial({ color: '#2a2f34', roughness: 0.5, metalness: 0.6 }));
   group.add(cable);
-  const pumpPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, WORLD.aquifer[1] + 4, 8), new THREE.MeshStandardMaterial({ color: '#c0703a', roughness: 0.4, metalness: 0.7 }));
-  pumpPipe.position.set(W / 2 + 0.2, -(WORLD.aquifer[1] + 4) / 2 + 3, 0.62);
+  // it stops at pump height: any taller and it stands in front of the project board
+  const pumpPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, WORLD.aquifer[1] + 2.2, 8), new THREE.MeshStandardMaterial({ color: '#c0703a', roughness: 0.4, metalness: 0.7 }));
+  pumpPipe.position.set(W / 2 + 0.2, -(WORLD.aquifer[1] + 2.2) / 2 + 1.2, 0.62);
   group.add(pumpPipe);
   const tapPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, WORLD.anomalyRow + 3, 8), new THREE.MeshStandardMaterial({ color: '#d9763a', roughness: 0.4, metalness: 0.6, emissive: '#ff5a1a', emissiveIntensity: 0.5 }));
   tapPipe.position.set(-(W / 2) - 0.24, -(WORLD.anomalyRow + 3) / 2 + 3, 0.62);
@@ -267,7 +269,7 @@ export function createBlocks(scene, assets, state) {
         if (row === 0) { _p.set(X, 0, 0); _s.set(1, 0.5 + freeze * 2.2, 1); _m.compose(_p, _q.identity(), _s); snow.setMatrixAt(snow.count++, _m); }
       }
     }
-    meltGlow.visible = !!glowAt;
+    meltLit = !!glowAt;
     if (glowAt) meltGlow.position.set(glowAt[0], glowAt[1], 1.4);
     for (const r of state.relays) if (r.y >= y0 && r.y <= y1) put(relays, wx(r.x) - 0.26, wy(r.y) + 0.12, -0.4);
     // the main shaft: how far the cable hangs, and a lamp every 8 m
@@ -356,7 +358,7 @@ export function createBlocks(scene, assets, state) {
       waterMat.emissiveIntensity = 0.7 + Math.sin(time * 1.7) * 0.15;
       seamMat.emissiveIntensity = 2.6 + Math.sin(time * 6.5) * 1.4;
       meltMat.emissiveIntensity = 3.0 + Math.sin(time * 2.3) * 0.6;
-      meltGlow.intensity = 26 + Math.sin(time * 2.3) * 6;
+      meltGlow.intensity = meltLit ? 26 + Math.sin(time * 2.3) * 6 : 0;
       relayMat.emissiveIntensity = 1.1 + Math.sin(time * 3.1) * 0.25;
       pumpPipe.visible = state.built.pump;
       tapPipe.visible = state.built.tap;

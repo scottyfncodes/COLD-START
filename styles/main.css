@@ -135,7 +135,7 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 .radio.find .label { color: var(--accent); }
 @keyframes slide { from { opacity: 0; transform: translateY(-8px); } }
 
-.hint { position: absolute; left: 50%; bottom: calc(var(--s-5) + var(--safe-b) + 84px); transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: var(--s-2) var(--s-3); background: var(--plate); border: 1px solid var(--primary); border-radius: var(--radius); font-size: var(--t-sm); text-align: center; animation: slide var(--slide); }
+.hint { position: absolute; left: 50%; bottom: calc(var(--s-5) + var(--safe-b) + 84px); transform: translateX(-50%); width: max-content; max-width: calc(100% - 2 * (84px + var(--safe-r))); text-wrap: balance; padding: var(--s-2) var(--s-3); background: var(--plate); border: 1px solid var(--primary); border-radius: var(--radius); font-size: var(--t-sm); text-align: center; animation: slide var(--slide); }
 
 /* On a phone the camp sheet takes the lower screen: the readouts step aside so the camp itself shows. */
 @media (max-width: 759px) {

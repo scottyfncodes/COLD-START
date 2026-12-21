@@ -23,7 +23,7 @@ The dig saves itself in the browser as you go.
 ```sh
 npm ci
 npm start        # http://127.0.0.1:5173
-npm test         # simulation, world generation, saves, and a bot that plays both phases to the end
+npm test         # simulation, world generation, saves from every release, and a bot that plays to the cold start
 npm run test:e2e # the real page in Chromium, phone and desktop (BASE_URL=… to test a deployment)
 ```
 
@@ -41,6 +41,10 @@ There is no build step. The page is plain ES modules; three.js and the fonts are
 | `tools/playthrough.mjs` | A bot that plays the lease to the cold start through the real simulation: `node tools/playthrough.mjs [--tap \| --valve] [seed …]`. Used for tuning and by the tests. |
 
 Every tunable number is in `src/game/config.js`.
+
+`tests/fixtures/saves/` holds saves written by each earlier release, made by playing that release
+with its own bot. The tests load every one, check the ground the player dug is untouched, and play it
+on to the end. A change that breaks an old dig fails there.
 
 ## Credits
 

@@ -191,7 +191,7 @@ export function recordCurio(state, n) {
 
 // What to say when the tool bounces.
 export function refusal(mat, need, state, row = 0) {
-  if (mat === M.MELT) return 'Melt. Go round it, or wait for it to set.';
+  if (mat === M.MELT) return 'Melt. It cannot be dug. Go round, never under.';
   if (mat === M.MANWAY) return 'Manway, interlocked. It opens when the valve does.';
   if (row >= WORLD.coreRow) return state.flags.started ? 'Running. Leave it alone.' : 'The old core. Spent. It wants replacing.';
   if (need >= 99) return 'That is not rock.';

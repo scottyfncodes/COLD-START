@@ -4,12 +4,14 @@
 // manway that opens with it. At 298 m the core: a wheel 72 m across, spent, until a new one is started.
 
 import * as THREE from 'three';
-import { WORLD } from '../game/config.js';
-import { platingTexture, signTexture, sideRockTexture } from './textures.js';
+import { aim } from './rig.js';
+import { WORLD, START } from '../game/config.js';
+import { platingTexture, signTexture, sideRockTexture, softDot } from './textures.js';
 import { wx } from './blocks.js';
 
 const SPAN = 200;                 // metres of main either side of the lease
 const FACE_Z = 0.5;               // flush with the rock face
+const HANDOVER = (WORLD.mantleRow + WORLD.coreRow) / 2;      // the row where the shared lights pass from the supply line to the core
 
 // A length of plated main seen side-on: brightest a third of the way down, falling away to both edges.
 function plating(tex, x0, x1, top, height) {
@@ -34,7 +36,7 @@ function nameplate(lines) {
   return new THREE.Mesh(new THREE.PlaneGeometry(PLATE_W, PLATE_H), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, metalness: 0, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0 }));
 }
 
-export function createAnomaly(scene) {
+export function createAnomaly(scene, rig) {
   const tex = platingTexture();
   const brass = new THREE.MeshStandardMaterial({ color: '#6a5330', roughness: 0.5, metalness: 0.8 });
   const dark = new THREE.MeshStandardMaterial({ color: '#3a2e1c', roughness: 0.55, metalness: 0.8 });
@@ -86,11 +88,6 @@ export function createAnomaly(scene) {
   portWheel.position.set(-10.4, top - 4.2, FACE_Z + 0.14);
   line.add(port, portWheel);
 
-  const glow = new THREE.PointLight('#ffb060', 0, 60, 1.2);
-  glow.position.set(0, top - 13, 22);
-  const sweep = new THREE.PointLight('#ffd9a0', 0, 34, 1.3);
-  sweep.position.set(-40, top - 4, 7);
-  line.add(glow, sweep);
   scene.add(line);
 
   // ---- the supply line, its valve and its manway ----
@@ -164,11 +161,6 @@ export function createAnomaly(scene) {
   tag.position.set(0.62, -0.62, 0.8);
   valve.add(tag);
   supply.add(valve);
-  const vglow = new THREE.PointLight('#ffb060', 0, 60, 1.2);
-  vglow.position.set(0, vtop - 13, 22);
-  const vsweep = new THREE.PointLight('#ffd9a0', 0, 34, 1.3);
-  vsweep.position.set(-40, vtop - 4, 7);
-  supply.add(vglow, vsweep);
   scene.add(supply);
 
   // ---- the core ----
@@ -223,6 +215,10 @@ export function createAnomaly(scene) {
   const hub = new THREE.Mesh(new THREE.CircleGeometry(5, 48), hubMat);
   hub.position.z = FACE_Z + 0.1;
   core.add(hub);
+  // the light it throws when it runs: without this the lit hub is a flat white disc
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: '#ffdca0', blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
+  halo.position.z = FACE_Z + 0.6; halo.scale.setScalar(38);
+  core.add(halo);
   // indicator lamps round the top of the rim, the only part of it the lease can see
   const lampMat = new THREE.MeshStandardMaterial({ color: '#1c1a16', roughness: 0.4, emissive: '#ffb347', emissiveIntensity: 0 });
   const lamps = [];
@@ -242,37 +238,34 @@ export function createAnomaly(scene) {
   ]);
   const plates = { spent: corePlate('SPENT', '#ff6b1f'), fitted: corePlate('NEW, NOT RUN', '#f1dfb4'), running: corePlate('RUNNING', '#7fe0a0') };
   for (const p of Object.values(plates)) { p.position.set(0, R - 3.0, FACE_Z + 0.04); core.add(p); }
-  const cglow = new THREE.PointLight('#ffb060', 0, 60, 1.2);
-  cglow.position.set(0, R - 13, 22);
-  const csweep = new THREE.PointLight('#ffd9a0', 0, 34, 1.3);
-  csweep.position.set(-40, R - 4, 7);
-  const blaze = new THREE.PointLight('#ffe0b0', 0, 140, 1.1);      // the running core, lighting the rock above it
-  blaze.position.set(0, R - 16, 30);
-  core.add(cglow, csweep, blaze);
   scene.add(core);
   let spin = 0;
 
+  // The two shared lights (rig.js) serve the structure in view: a wash over its plating, and a second
+  // that is the survey sweep when it is found or, for the core, the blaze when it runs.
+  // topY: world height of its top face; share: 0..1, how much of the lights this structure has;
   // reveal: seconds into a reveal of this structure, or -1; known: it has been found
-  function light(mats, plates_, glowLight, sweepLight, time, reveal, known, flow) {
+  function light(mats, plates_, topY, share, time, reveal, known, flow) {
     const hum = known ? 0.16 + Math.sin(time * 1.3) * 0.05 : 0.05;
     const k = reveal >= 0 ? Math.min(1, reveal / 2.5) : known ? 0.45 : 0;
     for (const m of mats) m.emissiveIntensity = hum * 0.5 + k * 0.1 + flow * (0.35 + Math.sin(time * 2.2) * 0.1);
     // the close-up on the nameplate dims the wash so the last line can be read
     const close = reveal >= 0 ? Math.min(1, Math.max(0, (reveal - 4.6) / 1.6)) : 1;
-    glowLight.intensity = k * (520 - close * 170);
     for (const p of plates_) p.material.emissiveIntensity = k * 0.6;
+    if (share <= 0) return;
+    aim(rig[0], '#ffb060', 60, 1.2, 0, topY - 13, 22, k * (520 - close * 170) * share);
     // one slow sweep of light along the plating: the survey pulse
-    if (reveal >= 0) { sweepLight.intensity = 500 * Math.sin(Math.min(1, reveal / 4.2) * Math.PI); sweepLight.position.x = -42 + (reveal / 4.2) * 84; }
-    else sweepLight.intensity = 0;
+    if (reveal >= 0) aim(rig[1], '#ffd9a0', 34, 1.3, -42 + (reveal / 4.2) * 84, topY - 4, 7, 500 * Math.sin(Math.min(1, reveal / 4.2) * Math.PI) * share);
   }
 
   // How far the cold start has got, 0..1 for each part, from seconds since the strike (Infinity once it is history).
-  // It turns over twice without catching, then catches: hub, then each ring outward.
+  // It turns over twice without catching, then catches: hub, then each ring outward, and the wheel runs up.
   const ramp = (t, from, len) => Math.max(0, Math.min(1, (t - from) / len));
+  const OFF = { hub: 0, rings: RINGS.map(() => 0), run: 0, turn: 0, caught: false };
   function ignition(t) {
-    const cough = Math.max(0, Math.sin(ramp(t, 0.7, 0.5) * Math.PI), Math.sin(ramp(t, 1.5, 0.5) * Math.PI)) * 0.55;
-    const caught = ramp(t, 2.4, 0.5);
-    return { hub: Math.max(cough, caught), rings: RINGS.map((_, i) => ramp(t, 2.8 + i * 0.5, 0.45)), run: ramp(t, 2.4, 2.4) };
+    const c = START.catch_s;
+    const turn = Math.max(0, ...START.turns_s.map((s) => Math.sin(ramp(t, s, 0.5) * Math.PI)));      // each attempt: a lurch and a flicker
+    return { hub: Math.max(turn * 0.55, ramp(t, c, 0.5)), rings: RINGS.map((_, i) => ramp(t, c + 0.4 + i * 0.5, 0.45)), run: ramp(t, c, START.cut_s - c), turn, caught: t >= c };
   }
 
   return {
@@ -280,11 +273,13 @@ export function createAnomaly(scene) {
       const { rt, state } = sim;
       const revealing = (key) => (rt.mode === 'reveal' && rt.revealKey === key ? rt.revealT : -1);
       line.visible = cameraY < -(WORLD.anomalyRow - 40) && cameraY > -(WORLD.deepRow + 40);
-      if (line.visible) light(faces.map((f) => f.material), [plate], glow, sweep, time, revealing('line'), !!state.flags.anomaly, state.built.valve ? 0.5 : 0);
+      // the supply line and the core are both in range for a few rows of mantle: the lights cross-fade there
+      const coreShare = ramp(-cameraY, HANDOVER - 6, 12);
+      if (line.visible) light(faces.map((f) => f.material), [plate], top, 1, time, revealing('line'), !!state.flags.anomaly, state.built.valve ? 0.5 : 0);
       supply.visible = cameraY < -(WORLD.valveRow - 40) && cameraY > -(WORLD.mantleRow + 40);
       if (supply.visible) {
         const open = state.built.valve;
-        light(vfaces.map((f) => f.material), [closed, opened], vglow, vsweep, time, revealing('valve'), !!state.flags.valve, open ? 1 : 0);
+        light(vfaces.map((f) => f.material), [closed, opened], vtop, 1 - coreShare, time, revealing('valve'), !!state.flags.valve, open ? 1 : 0);
         closed.visible = !open; opened.visible = open; wheel.visible = open; tag.visible = !open;
         if (open) wheel.rotation.z = -Math.min(7, state.clock - state.valveClock) * 1.4;      // a turn and a half, then it stays put
         else tag.rotation.z = Math.sin(time * 0.9) * 0.06;
@@ -293,23 +288,28 @@ export function createAnomaly(scene) {
       if (core.visible) {
         const started = !!state.flags.started, starting = revealing('start');
         // during the cold start the housing is already known and lit; the survey sweep belongs to finding it
-        light([discMat], Object.values(plates), cglow, csweep, time, revealing('core'), !!state.flags.core, 0);
-        const on = started ? ignition(starting >= 0 ? starting : Infinity) : { hub: 0, rings: RINGS.map(() => 0), run: 0 };
+        light([discMat], Object.values(plates), ctop, coreShare, time, revealing('core'), !!state.flags.core, 0);
+        const on = started ? ignition(starting >= 0 ? starting : Infinity) : OFF;
         const beat = 0.85 + Math.sin(time * 2.6) * 0.15;
         hubMat.emissiveIntensity = on.hub * 5 * (on.run < 1 ? 1 : beat);
+        halo.material.opacity = on.hub * 0.8 * (on.run < 1 ? 1 : beat);
         ringMats.forEach((m, i) => { m.emissiveIntensity = on.rings[i] * 2.6 * beat; });
         spokeMat.emissiveIntensity = on.rings[1] * 1.3;
-        discMat.emissiveIntensity += on.run * (0.55 + Math.sin(time * 2.6) * 0.08);
-        blaze.intensity = on.run * 2600;
+        // the start is seen from far off and is meant to white the screen out; afterwards the digger stands
+        // on the thing, and it is turned down to what can be looked at
+        const glare = starting >= 0 ? 1 : 0.07;
+        discMat.emissiveIntensity += on.run * glare * (0.55 + Math.sin(time * 2.6) * 0.08);
+        if (on.run > 0) aim(rig[1], '#ffe0b0', 140, 1.1, 0, ctop - 16, 30, on.run * glare * 2600 * coreShare);      // the running core, lighting the rock above it
         if (starting >= 0) for (const p of Object.values(plates)) p.material.emissiveIntensity = 0.5;
-        spin += dt * on.run * 0.35;
+        // each attempt jerks the wheel round a few degrees; once it has caught it runs up to speed and stays there
+        spin += dt * (on.turn * 0.9 + on.run * on.run * 1.5);
         rotor.rotation.z = -spin;
-        plates.spent.visible = !state.built.core; plates.fitted.visible = state.built.core && !started; plates.running.visible = started;
+        plates.spent.visible = !state.built.core; plates.fitted.visible = state.built.core && !on.caught; plates.running.visible = on.caught;
         // lamps: dark while spent, an amber chase while the new core waits, steady green once it runs
         const waiting = state.built.core && !started;
         lamps.forEach((lamp, i) => {
           const m = lamp.material;
-          if (started) { m.emissive.set('#7fe0a0'); m.emissiveIntensity = 2.2 * Math.max(on.rings[3], 0.15); }
+          if (started) { m.emissive.set('#7fe0a0'); m.emissiveIntensity = (starting >= 0 ? 2.2 : 1.1) * Math.max(on.rings[3], 0.15); }
           else if (waiting) { m.emissive.set('#ffb347'); m.emissiveIntensity = (Math.floor(time * 6) % 5 === i % 5) ? 2.6 : 0.25; }
           else m.emissiveIntensity = 0;
         });

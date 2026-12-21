@@ -16,8 +16,9 @@ const NEEDED = ['pickaxe', 'furnace', 'drill', 'pump', 'tap', 'lance', 'tip', 'w
 const NICE = ['lift', 'pack1', 'lamp1', 'pack2', 'lamp2', 'relay', 'relay', 'relay', 'suit', 'hearth'];
 const DIRS = [[0, 1], [-1, 0], [1, 0], [0, -1]];
 
-export function play(seed, { maxSeconds = 3 * 3600, until = 'tap' } = {}) {
-  const state = newState(seed);
+// from: a loaded state to carry on from, in place of a new dig
+export function play(seed, { maxSeconds = 3 * 3600, until = 'tap', from = null } = {}) {
+  const state = from || newState(seed);
   const sim = createSim(state);
   const { rt } = sim;
   sim.begin();

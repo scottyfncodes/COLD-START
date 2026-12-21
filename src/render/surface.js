@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { WORLD } from '../game/config.js';
 import { signTexture, softDot } from './textures.js';
+import { aim } from './rig.js';
 
 const W = WORLD.width;
 const SUN_DIR = new THREE.Vector3(0.55, 0.2, -0.8).normalize();
@@ -113,7 +114,7 @@ function tree(scale) {
   return g;
 }
 
-export function createSurface(scene, assets, fx) {
+export function createSurface(scene, assets, fx, rig) {
   const group = new THREE.Group();
   scene.add(group);
   scene.fog = new THREE.Fog('#aab6c4', 70, 520);
@@ -281,11 +282,12 @@ export function createSurface(scene, assets, fx) {
   stack.position.set(0.4, 2.7, -0.3); furnace.add(stack);
   const mouthMat = new THREE.MeshStandardMaterial({ color: '#ff8a2a', emissive: '#ff5a10', emissiveIntensity: 2.2 });
   const mouth = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.45), mouthMat); mouth.position.set(-0.2, 0.55, 0.71); furnace.add(mouth);
-  const furnaceGlow = new THREE.PointLight('#ff7a2a', 0, 7, 1.6); furnaceGlow.position.set(-0.2, 0.7, 1.4); furnace.add(furnaceGlow);
   const bessie = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.3), new THREE.MeshStandardMaterial({ map: signTexture(256, 80, [{ text: 'FURNACE No. 1', size: 38 }], { pad: 10, align: 'center' }), roughness: 0.7 }));
   bessie.position.set(0.1, 1.2, 0.71); furnace.add(bessie);
   furnace.position.set(5.6, 0, -5.4); furnace.rotation.y = -0.25; furnace.visible = false;
   group.add(furnace);
+  furnace.updateMatrixWorld(true);
+  const furnaceGlowAt = furnace.localToWorld(new THREE.Vector3(-0.2, 0.7, 1.4));      // in front of the mouth
 
   const pump = new THREE.Group();
   const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.2, 12), new THREE.MeshStandardMaterial({ color: '#c0703a', roughness: 0.4, metalness: 0.7 }));
@@ -309,7 +311,6 @@ export function createSurface(scene, assets, fx) {
     const rad = box(0.5, 0.9, 0.16, '#d9763a', { roughness: 0.5, metalness: 0.5, emissive: '#ff5a1a', emissiveIntensity: 0.35 });
     rad.position.set(-5.3 + i * 0.62, 0.55, -3.3); tap.add(rad);
   }
-  const tapGlow = new THREE.PointLight('#ff9a4a', 0, 12, 1.4); tapGlow.position.set(-4, 1.4, -2.6); tap.add(tapGlow);
   tap.visible = false;
   group.add(tap);
 
@@ -415,7 +416,11 @@ export function createSurface(scene, assets, fx) {
       furnace.visible = built.furnace; pump.visible = built.pump; hopper.visible = built.lift; tap.visible = built.tap;
       const firing = built.furnace && state.furnace.job;
       mouthMat.emissiveIntensity = firing ? 2.0 + Math.sin(time * 9) * 0.5 : 0.25;
-      furnaceGlow.intensity = firing ? 5 + Math.sin(time * 9) * 1.2 : 0;
+      // up here the two shared lights are the furnace mouth and the heat tap
+      if (visible) {
+        aim(rig[0], '#ff7a2a', 7, 1.6, furnaceGlowAt.x, furnaceGlowAt.y, furnaceGlowAt.z, firing ? 5 + Math.sin(time * 9) * 1.2 : 0);
+        aim(rig[1], '#ff9a4a', 12, 1.4, -4, 1.4, -2.6, warmth * 9);
+      }
       smokeT -= dt;
       if (smokeT <= 0) {
         smokeT = 0.28;
@@ -430,7 +435,6 @@ export function createSurface(scene, assets, fx) {
       const blink = Math.sin(time * 3) > 0.6;
       beacon.visible = blink; mastLight.visible = !blink;
       windowMat.emissiveIntensity = 1.2 + freeze * 0.8 + warmth;
-      tapGlow.intensity = warmth * 9;
     },
   };
 }

@@ -98,8 +98,13 @@ export const MANTLE = {
   melt_row_max: 4,         // a pocket never takes more than this much of a row: there is always a way round
 };
 
-// The ending: how long the cold start holds the screen before the completion report.
-export const START = { cut_s: 6.5, report_s: 14.5 };
+// The ending, in seconds from the strike. Picture and sound both keep to this.
+export const START = {
+  turns_s: [0.7, 1.5],     // the new core turns over twice without catching
+  catch_s: 2.4,            // and catches on the third
+  cut_s: 6.5,              // the cut to the surface, under the whiteout
+  report_s: 13.5,          // the completion report, once the camp has thawed
+};
 
 export const CLIMATE = {
   start_c: 4.0,

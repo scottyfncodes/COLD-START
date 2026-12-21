@@ -31,6 +31,7 @@ export function createSim(state) {
     revealRow: WORLD.anomalyRow,   // where the reveal is looking: the return line, the valve or the core
     revealKey: 'line',             // which report it ends on: line | valve | core | start
     meltT: 0, meltTick: 0, meltMoving: false,
+    holdOff: null,                 // { dx, dy }: a held direction that must be let go before it walks the digger under melt
     melt: new Map(),               // cell index -> seconds a melt cell has been at rest in the open
     heat: 0, heatLevel: 0,    // 0..1 dose of deep-crust heat, and the warning level last raised
     anomalyRevealed: false,
@@ -149,7 +150,12 @@ export function createSim(state) {
     rt.dmg += tool.damage * (def.family === 'soft' ? tool.softBonus : 1);
     rt.dmgIdle = 0;
     emit('hit', { x: tx, y: ty, mat, progress: Math.min(1, rt.dmg / def.hp), tool: tool.id });
-    if (rt.dmg >= def.hp) { breakCell(tx, ty, 'dig'); rt.hitStop = FEEL.break_hit_stop_ms / 1000; }
+    if (rt.dmg >= def.hp) {
+      breakCell(tx, ty, 'dig'); rt.hitStop = FEEL.break_hit_stop_ms / 1000;
+      // What was holding melt up has just been dug away, and the melt is on its way down into the gap.
+      // The direction still held from the dig does not carry the digger in under it.
+      if (cell(tx, ty - 1) === M.MELT) rt.holdOff = { dx: tx - rt.cx, dy: ty - rt.cy };
+    }
   }
 
   function startIncident(cause) {
@@ -260,13 +266,15 @@ export function createSim(state) {
     }
 
     const dx = input.dx, dy = input.dy;
-    if (!dx && !dy) { rt.swingT = Math.min(rt.swingT, 0.06); return; }
+    if (!dx && !dy) { rt.holdOff = null; rt.swingT = Math.min(rt.swingT, 0.06); return; }
     if (dx) rt.facing = dx;
     rt.aim = { x: dx, y: dy };
     const tx = rt.cx + dx, ty = rt.cy + dy;
     if (ty < SURFACE) return;
     if (ty === SURFACE && (tx < 0 || tx >= W)) return;
     const target = cell(tx, ty);
+    if (rt.holdOff && (dx !== rt.holdOff.dx || dy !== rt.holdOff.dy || target !== M.AIR)) rt.holdOff = null;
+    if (rt.holdOff) return;
     if (target === M.AIR && tx >= 0 && tx < W) {
       rt.move = { tx, ty, speed: dy < 0 ? FEEL.climb_speed_m_s : FEEL.walk_speed_m_s };
       rt.swingT = 0.06;
