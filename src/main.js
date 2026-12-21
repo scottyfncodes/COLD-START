@@ -169,7 +169,7 @@ async function boot() {
     tellStory();
   }
 
-  let last = performance.now(), acc = 0, raf = 0;
+  let last = performance.now(), acc = 0, raf = 0, simMs = 0;
   function frame(now) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000);
@@ -178,7 +178,8 @@ async function boot() {
       acc += dt;
       const events = [];
       while (acc >= STEP) {
-        const inp = input.read(now);
+        // input is timed on the game's own clock, so a late frame cannot swallow a tap before its swing lands
+        const inp = input.read(simMs += STEP * 1000);
         if (forced) { inp.dx = forced.dx; inp.dy = forced.dy; }
         for (const e of sim.update(STEP, inp)) events.push(e);
         acc -= STEP;

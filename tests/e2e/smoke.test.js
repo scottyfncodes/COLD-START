@@ -392,20 +392,41 @@ test('the dig starts, and the return line is revealed, without the discharge eff
   await context.close();
 });
 
-test('a flick that is over before the next frame still lands a strike', async () => {
-  const { context, page, errors } = await open(PHONE, { touch: true });
+test('a flick that is over before the next frame still lands a strike, even through a late frame', async () => {
+  const context = await browser.newContext({ viewport: PHONE, hasTouch: true });
+  opened.add(context);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // the page's frames arrive on a clock the test sets: steady, except where it asks for a late one
+  await page.addInitScript(() => {
+    const raf = window.requestAnimationFrame.bind(window);
+    let real = -1, t = 0;
+    window.__frames = [];
+    window.requestAnimationFrame = (cb) => raf((now) => {
+      if (now !== real) { real = now; t = t ? t + (window.__frames.shift() ?? 1000 / 60) : performance.now(); }
+      cb(t);
+    });
+  });
+  await page.goto(base);
   await ready(page);
   await page.click('#btn-start');
   await page.waitForFunction(() => window.__game.state === 'playing');
-  await page.waitForTimeout(400);
-  // down, across the dead zone and up again inside one task: no frame ever sees the thumb held
+  const frames = (n) => page.evaluate((n) => new Promise((ok) => {
+    const tick = () => (n-- > 0 ? requestAnimationFrame(tick) : ok());
+    tick();
+  }), n);
+  await frames(30);
+  // down, across the dead zone and up again inside one task: no frame ever sees the thumb held.
+  // The frame that notices it is on time, and the one after comes late, as one does when a phone hitches.
   const flick = () => page.evaluate(() => {
     const c = document.getElementById('view');
     const ev = (type, y) => c.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: 195, clientY: y, bubbles: true, cancelable: true }));
     ev('pointerdown', 330); ev('pointermove', 400); ev('pointerup', 400);
+    window.__frames = [1000 / 60, 180];
   });
   // frozen topsoil takes two strikes of the shovel
-  for (let i = 0; i < 2; i++) { await flick(); await page.waitForTimeout(700); }
+  for (let i = 0; i < 2; i++) { await flick(); await frames(40); }
   assert.equal((await game(page)).dug, 1, 'two flicks, two strikes, one block');
   // a made-up pointer cannot be captured, which the browser reports; nothing else may go wrong
   assert.deepEqual(errors.filter((e) => !/setPointerCapture/.test(e)), []);
