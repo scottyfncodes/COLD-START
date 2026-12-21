@@ -352,13 +352,17 @@ test('everything on the page sits inside the main landmark', async () => {
   await context.close();
 });
 
-test('the title waits for the first picture, and nothing is built after it', async () => {
+test('where shaders build off the main thread, the title waits for the first picture and nothing is built after it', async () => {
   const context = await browser.newContext({ viewport: PHONE, hasTouch: true });
   opened.add(context);
   const page = await context.newPage();
   await page.addInitScript(() => {
     const S = window.__boot = { programs: 0, draws: 0, drawsAtTitle: -1 };
     const P = WebGL2RenderingContext.prototype;
+    // the software renderer under test cannot build shaders in parallel; real browsers can, so stand in for them
+    const DONE = 0x91B1, ext = P.getExtension, param = P.getProgramParameter;
+    P.getExtension = function (name) { return name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: DONE } : ext.call(this, name); };
+    P.getProgramParameter = function (program, name) { return name === DONE ? true : param.call(this, program, name); };
     const link = P.linkProgram; P.linkProgram = function (...a) { S.programs++; return link.apply(this, a); };
     for (const n of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const f = P[n]; P[n] = function (...a) { S.draws++; return f.apply(this, a); }; }
     new MutationObserver(() => { const t = document.getElementById('title'); if (t && !t.hidden && S.drawsAtTitle < 0) S.drawsAtTitle = S.draws; }).observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
@@ -372,6 +376,24 @@ test('the title waits for the first picture, and nothing is built after it', asy
   await page.waitForFunction(() => window.__game.blocksDug >= 2, null, { timeout: 30000 });
   await page.keyboard.up('ArrowDown');
   assert.equal(await page.evaluate(() => window.__boot.programs), atTitle.programs, 'beginning the dig builds no shader');
+  await context.close();
+});
+
+test('what the first screen does not need is fetched after the page has loaded, not before', async () => {
+  const context = await browser.newContext({ viewport: PHONE });
+  opened.add(context);
+  const page = await context.newPage();
+  // a picture is the last thing the first screen is waiting for, as it is on a slow connection
+  await page.route('**/stone_basecolor.png', async (r) => { await new Promise((ok) => setTimeout(ok, 400)); await r.continue(); });
+  await page.goto(base);
+  await ready(page);
+  // an image still on its way holds the page's load event back, behind the first frame on a slow machine
+  const t = await page.evaluate(async () => {
+    const find = () => performance.getEntriesByType('resource').find((e) => /energy_flipbook\.png/.test(e.name));
+    for (let i = 0; i < 100 && !find(); i++) await new Promise((ok) => setTimeout(ok, 100));
+    return { asked: find()?.startTime, loaded: performance.getEntriesByType('navigation')[0].loadEventStart };
+  });
+  assert.ok(t.loaded > 0 && t.asked >= t.loaded, `discharge asked for at ${t.asked} ms, page loaded at ${t.loaded} ms`);
   await context.close();
 });
 

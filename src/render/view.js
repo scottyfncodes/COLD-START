@@ -217,9 +217,13 @@ export function createView(canvas, assets, sim) {
   return {
     renderer, scene, camera, fx,
     resize, onEvents,
-    // Build every shader before the first frame is asked for. Where the browser can compile off the main
-    // thread this does not hold the page up; either way it happens behind the loading bar, not the title.
-    precompile() { return Promise.race([renderer.compileAsync(scene, camera), new Promise((ok) => setTimeout(ok, 8000))]); },
+    // Where the browser can build shaders off the main thread, build every one behind the loading bar and
+    // say when they are done. Where it cannot, building them early would only hold the page still sooner:
+    // there is nothing to wait for, and they are built as they are first drawn.
+    precompile() {
+      if (!renderer.extensions.has('KHR_parallel_shader_compile')) return null;
+      return Promise.race([renderer.compileAsync(scene, camera), new Promise((ok) => setTimeout(ok, 8000))]);
+    },
     setQuality(q) { quality = q; resize(); },
     markDirty() { blocks.markDirty(); },
     snapCamera() { updateCamera(0, true); },

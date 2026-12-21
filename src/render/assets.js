@@ -42,7 +42,9 @@ export async function loadAssets(onProgress = () => {}) {
   assets.sky.wrapS = THREE.RepeatWrapping;
   assets.sky.generateMipmaps = false; assets.sky.minFilter = THREE.LinearFilter;
   for (const t of [assets.oceanNormals, assets.oceanFoam]) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
-  // Nothing above 120 m uses the discharge, so it is fetched once the first screen has what it needs.
-  assets.energyLater = loadTexture('assets/fx/energy_flipbook.png', { srgb: true, repeat: false }).catch(() => null);
+  // Nothing above 120 m uses the discharge, so it is fetched once the first screen has what it needs,
+  // and not before the page has finished loading: an image still on its way holds that up.
+  const loaded = new Promise((ok) => { if (document.readyState === 'complete') ok(); else window.addEventListener('load', ok, { once: true }); });
+  assets.energyLater = loaded.then(() => loadTexture('assets/fx/energy_flipbook.png', { srgb: true, repeat: false })).catch(() => null);
   return assets;
 }
