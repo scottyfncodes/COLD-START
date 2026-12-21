@@ -1,7 +1,7 @@
 // Browser smoke test: the real page, in Chromium, at phone and desktop sizes.
 //   npm run test:e2e            against a local server
 //   BASE_URL=https://… npm run test:e2e   against a deployment
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
@@ -17,9 +17,13 @@ before(async () => {
   browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 });
 after(async () => { await browser?.close(); server?.close(); });
+// A test that fails part-way must not leave its page rendering under the tests that follow.
+const opened = new Set();
+afterEach(async () => { for (const c of opened) await c.close().catch(() => {}); opened.clear(); });
 
 async function open(viewport, { touch = false } = {}) {
   const context = await browser.newContext({ viewport, hasTouch: touch });
+  opened.add(context);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -143,10 +147,10 @@ test('Phase Two: the lance cuts the hatch, and the deep crust asks for a relay',
   await page.evaluate(() => window.__game.debug.scene('hatch'));
   await page.waitForFunction(() => window.__game.depth > 128, null, { timeout: 90000 });
   await page.evaluate(() => window.__game.debug.scene('deep'));
-  await page.waitForSelector('#heat:not([hidden])');
-  await page.waitForSelector('#btn-relay:not([hidden])');
-  assert.equal(await page.textContent('#relay-count'), '2');
-  assert.match(await page.textContent('#heat-label'), /uncooled/i);
+  // the staged scene carries two relays and stands in uncooled rock; wait for the HUD to show that scene
+  await page.waitForFunction(() => document.getElementById('relay-count').textContent === '2' && /uncooled/i.test(document.getElementById('heat-label').textContent));
+  assert.equal(await page.isVisible('#heat'), true);
+  assert.equal(await page.isVisible('#btn-relay'), true);
   await page.tap('#btn-relay');
   await page.waitForFunction(() => document.getElementById('relay-count').textContent === '1');
   await page.waitForFunction(() => /· cooled/i.test(document.getElementById('heat-label').textContent));
@@ -184,6 +188,7 @@ test('Phase Two: the valve is found, reported, opened, and the planet starts to 
 
 test('a missing asset ends in a readable notice, not a blank screen', { skip: !!process.env.BASE_URL }, async () => {
   const context = await browser.newContext({ viewport: PHONE });
+  opened.add(context);
   const page = await context.newPage();
   await page.route('**/stone_basecolor.png', (r) => r.abort());
   await page.goto(base);
