@@ -344,12 +344,17 @@ async function boot() {
 
   view.resize();
   view.snapCamera();
-  // the title is not offered until there is a picture behind it and a press can be answered
-  await view.precompile();
-  view.render(0);
-  bar.style.width = '100%';
-  // drawing for the first time is the slow part on some phones: let that frame reach the screen first
-  await new Promise((ok) => { requestAnimationFrame(() => requestAnimationFrame(ok)); setTimeout(ok, 1500); });
+  // Where the scene can be made ready without holding the page still, the title waits for it: it arrives
+  // with its picture behind it and answers the first press. Elsewhere the wait is the same either way,
+  // so the title is not kept back for it.
+  const ready = view.precompile();
+  if (ready) {
+    await ready;
+    view.render(0);
+    bar.style.width = '100%';
+    // let that first frame reach the screen
+    await new Promise((ok) => { requestAnimationFrame(() => requestAnimationFrame(ok)); setTimeout(ok, 1500); });
+  }
   ui.title(hasProgress() && !!saved);
   raf = requestAnimationFrame(frame);
 }
