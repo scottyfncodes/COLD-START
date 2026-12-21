@@ -52,7 +52,7 @@ async function boot() {
     return;
   }
   const bar = $('loading-bar');
-  const assets = await loadAssets((p) => { bar.style.width = `${Math.round(p * 100)}%`; });
+  const assets = await loadAssets((p) => { bar.style.width = `${Math.round(p * 90)}%`; });
 
   const saved = deserialize(readStore(SAVE_KEY) || '');
   const state = saved || newState();
@@ -146,7 +146,7 @@ async function boot() {
       sim.reset(); ui.reset(); start(); view.snapCamera(); save();
       return true;
     },
-    pause(on) { paused = on; if (on) { input.clear(); save(); } },
+    pause(on) { paused = on; input.clear(); if (on) save(); },      // nothing pressed behind the menu is carried out of it
     setSetting(key, on) {
       settings[key] = on;
       if (key === 'sound') audio.setSound(on);
@@ -343,6 +343,12 @@ async function boot() {
 
   view.resize();
   view.snapCamera();
+  // the title is not offered until there is a picture behind it and a press can be answered
+  await view.precompile();
+  view.render(0);
+  bar.style.width = '100%';
+  // drawing for the first time is the slow part on some phones: let that frame reach the screen first
+  await new Promise((ok) => { requestAnimationFrame(() => requestAnimationFrame(ok)); setTimeout(ok, 1500); });
   ui.title(hasProgress() && !!saved);
   raf = requestAnimationFrame(frame);
 }

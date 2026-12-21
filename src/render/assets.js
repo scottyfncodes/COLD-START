@@ -14,7 +14,6 @@ const TEXTURES = {
   sky: ['assets/materials/sky_equirect.png', { srgb: true }],
   oceanNormals: ['assets/models/ocean_normal_flipbook.png', { repeat: false }],
   oceanFoam: ['assets/models/ocean_foam_flipbook.png', { repeat: false }],
-  energy: ['assets/fx/energy_flipbook.png', { srgb: true, repeat: false }],
 };
 
 function loadGlb(url) {
@@ -43,5 +42,7 @@ export async function loadAssets(onProgress = () => {}) {
   assets.sky.wrapS = THREE.RepeatWrapping;
   assets.sky.generateMipmaps = false; assets.sky.minFilter = THREE.LinearFilter;
   for (const t of [assets.oceanNormals, assets.oceanFoam]) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
+  // Nothing above 120 m uses the discharge, so it is fetched once the first screen has what it needs.
+  assets.energyLater = loadTexture('assets/fx/energy_flipbook.png', { srgb: true, repeat: false }).catch(() => null);
   return assets;
 }
