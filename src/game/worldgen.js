@@ -1,4 +1,4 @@
-// Seeded generation of the Phase One lease: a 7 m wide column from the surface to the anomaly.
+// Seeded generation of the lease: a 7 m wide column from the surface, through the return line, to the valve.
 // Pure: no rendering, no storage. generate(seed) always returns the same cells for the same seed.
 
 import { WORLD } from './config.js';
@@ -13,11 +13,20 @@ function reserved(y) {
   return y <= 0 || y === WORLD.rockRow || y === WORLD.rockRow + 1
     || (y >= WORLD.granite[0] - 1 && y <= WORLD.granite[1] + 1)
     || (y >= WORLD.aquifer[0] - 1 && y <= WORLD.aquifer[1] + 1)
-    || y >= WORLD.anomalyRow - 1;
+    || (y >= WORLD.anomalyRow - 1 && y <= WORLD.deepRow)
+    || (y >= WORLD.sill[0] - 1 && y <= WORLD.sill[1] + 1)
+    || y >= WORLD.valveRow - 1;
 }
 
 function baseCell(x, y, seed) {
-  if (y >= WORLD.anomalyRow) return M.ALLOY;
+  if (y >= WORLD.valveRow) return M.ALLOY;
+  if (y >= WORLD.anomalyRow && y < WORLD.deepRow) return x === WORLD.hatchX ? M.HATCH : M.ALLOY;
+  if (y >= WORLD.deepRow) {
+    const n = noise2(x * 0.55, y * 0.42, seed);
+    if (y >= WORLD.sill[0] && y <= WORLD.sill[1]) return M.PERIDOTITE;
+    if (y < WORLD.sill[0]) return n > 0.78 ? M.BASALT : M.GABBRO;
+    return n > 0.76 ? M.GABBRO : M.GRANULITE;
+  }
   if (y === 0) return M.TOPSOIL;
   const n = noise2(x * 0.55, y * 0.42, seed);
   const band = noise2(x * 0.18, y * 0.9, seed + 7);
@@ -48,7 +57,7 @@ function vein(cells, rnd, ore, rowFrom, rowTo, length) {
   for (let step = 0; step < length * 4 && placed < length; step++) {
     if (x >= 0 && x < W && y >= rowFrom && y <= rowTo && !reserved(y)) {
       const c = cells[idx(x, y)];
-      if (c !== M.AIR && c !== ore && c !== M.WATER && c !== M.ALLOY && c !== M.CURIO && c !== M.COAL && c !== M.IRON && c !== M.COPPER) {
+      if (c !== M.AIR && c !== ore && c !== M.WATER && c !== M.ALLOY && c !== M.CURIO && c !== M.COAL && c !== M.IRON && c !== M.COPPER && c !== M.TUNGSTEN && c !== M.VOLATILE) {
         cells[idx(x, y)] = ore;
         placed++;
       }
@@ -79,14 +88,29 @@ function boulder(cells, rnd, rowFrom, rowTo) {
     const y = rowFrom + Math.floor(rnd() * (rowTo - rowFrom + 1));
     if (reserved(y) || reserved(y + 1)) continue;
     const here = cells[idx(x, y)], below = cells[idx(x, y + 1)];
-    const ordinary = (c) => c === M.LIMESTONE || c === M.SANDSTONE || c === M.SHALE || c === M.BASALT;
+    const ordinary = (c) => c === M.LIMESTONE || c === M.SANDSTONE || c === M.SHALE || c === M.BASALT || c === M.GABBRO || c === M.GRANULITE;
     if (ordinary(here) && ordinary(below)) { cells[idx(x, y)] = M.BOULDER; return true; }
   }
   return false;
 }
 
 // Rows where something that is not rock waits in the rock. The order matches CURIOS in story.js.
-export const CURIO_ROWS = [7, 22, 38, 62, 98];
+export const CURIO_ROWS = [7, 22, 38, 62, 98, 151, 206];
+
+// Volatile seams sit alone in ordinary deep rock, never two side by side at the start.
+function seam(cells, rnd, rowFrom, rowTo) {
+  for (let tries = 0; tries < 12; tries++) {
+    const x = Math.floor(rnd() * W);
+    const y = rowFrom + Math.floor(rnd() * (rowTo - rowFrom + 1));
+    if (reserved(y)) continue;
+    const c = cells[idx(x, y)];
+    if (c !== M.GABBRO && c !== M.GRANULITE) continue;
+    if ((x > 0 && cells[idx(x - 1, y)] === M.VOLATILE) || (x < W - 1 && cells[idx(x + 1, y)] === M.VOLATILE)) continue;
+    cells[idx(x, y)] = M.VOLATILE;
+    return true;
+  }
+  return false;
+}
 
 export function generate(seed) {
   const cells = new Uint8Array(W * H);
@@ -111,9 +135,29 @@ export function generate(seed) {
   for (let i = 0; i < 9; i++) boulder(cells, rnd, 50, 76);
   for (let i = 0; i < 8; i++) boulder(cells, rnd, 88, 116);
 
-  for (const row of CURIO_ROWS) {
-    const x = 1 + Math.floor(rnd() * (W - 2));
-    cells[idx(x, row)] = M.CURIO;
+  const curios = CURIO_ROWS.map((row) => idx(1 + Math.floor(rnd() * (W - 2)), row));
+  for (const i of curios) cells[i] = M.CURIO;
+
+  // The deep crust draws from its own stream, so Phase One is the same Earth it always was for a seed.
+  const deep = mulberry32(seed ^ 0x2f6e2b17);
+  const [upA, upB] = [WORLD.deepRow + 3, WORLD.sill[0] - 3], [lowA, lowB] = [WORLD.sill[1] + 3, WORLD.valveRow - 3];
+  for (let i = 0; i < 4; i++) cave(cells, deep, upA + 2, upB);
+  for (let i = 0; i < 5; i++) cave(cells, deep, lowA, lowB);
+  for (let i = 0; i < 6; i++) vein(cells, deep, M.TUNGSTEN, upA, upB, 4);    // above the sill: enough for the tungsten tip and the suit
+  for (let i = 0; i < 6; i++) vein(cells, deep, M.TUNGSTEN, lowA, lowB, 4);  // below it: enough for the handwheel
+  for (const [a, b] of [[upA, upB], [lowA, lowB]]) {
+    for (let i = 0; i < 3; i++) vein(cells, deep, M.IRON, a, b, 4);
+    for (let i = 0; i < 4; i++) vein(cells, deep, M.COPPER, a, b, 4);         // relays are made of copper
+    for (let i = 0; i < 3; i++) vein(cells, deep, M.COAL, a, b, 4);
+  }
+  for (let i = 0; i < 7; i++) boulder(cells, deep, upA, upB);
+  for (let i = 0; i < 9; i++) boulder(cells, deep, lowA, lowB);
+  for (let i = 0; i < 9; i++) seam(cells, deep, upA + 4, upB);
+  for (let i = 0; i < 16; i++) seam(cells, deep, lowA, lowB);
+  // a deep cave may have opened where a curio was waiting, or under a boulder: put both right
+  for (const i of curios) cells[i] = M.CURIO;
+  for (let y = WORLD.deepRow; y < WORLD.valveRow - 1; y++) {
+    for (let x = 0; x < W; x++) if (cells[idx(x, y)] === M.BOULDER && cells[idx(x, y + 1)] === M.AIR) cells[idx(x, y)] = hostOf(y);
   }
   return cells;
 }

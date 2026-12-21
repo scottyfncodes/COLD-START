@@ -5,13 +5,14 @@ One planet. One shovel. No pressure.
 Earth's core has stopped and the planet is freezing. The Bureau of Planetary Maintenance has issued
 you a shovel and a 7 m wide lease. Dig to the centre of the Earth and restart it.
 
-This is the first playable milestone, **Phase One**: the upper crust, from the surface camp to the
-thing at 120 m that is not rock.
+Two phases are playable. **Phase One** is the upper crust, from the surface camp to the thing at
+120 m that is not rock. **Phase Two** is the deep crust under it: through the service hatch, into
+rock too hot to stand in without coolant relays, down to the valve at 230 m.
 
 ## Play
 
 - **Phone:** drag anywhere to dig in that direction. `Hoist` takes you to the surface camp.
-- **Desktop:** arrow keys or WASD to dig, `Space` to hoist, `E` to place a blasting charge, `Esc` for the menu.
+- **Desktop:** arrow keys or WASD to dig, `Space` to hoist, `E` to place a blasting charge, `R` to place a coolant relay, `Esc` for the menu.
 
 The dig saves itself in the browser as you go.
 
@@ -20,7 +21,7 @@ The dig saves itself in the browser as you go.
 ```sh
 npm ci
 npm start        # http://127.0.0.1:5173
-npm test         # simulation, world generation, saves, and a bot that plays Phase One to the end
+npm test         # simulation, world generation, saves, and a bot that plays both phases to the end
 npm run test:e2e # the real page in Chromium, phone and desktop (BASE_URL=… to test a deployment)
 ```
 
@@ -35,7 +36,7 @@ There is no build step. The page is plain ES modules; three.js and the fonts are
 | `src/render/` | three.js view of the simulation: instanced rock, the digger, the surface camp that freezes as the planet cools, effects. |
 | `src/ui/`, `styles/` | Title, HUD, the requisitions sheet, reports. Reads the simulation; changes go through actions in `src/main.js`. |
 | `src/input/`, `src/audio/` | One-thumb stick and keyboard; WebAudio mix and synthesised strikes. |
-| `tools/playthrough.mjs` | A bot that finishes Phase One through the real simulation: `node tools/playthrough.mjs [seed …]`. Used for tuning and by the tests. |
+| `tools/playthrough.mjs` | A bot that plays the lease to the valve through the real simulation: `node tools/playthrough.mjs [--tap] [seed …]`. Used for tuning and by the tests. |
 
 Every tunable number is in `src/game/config.js`.
 
