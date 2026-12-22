@@ -1,0 +1,59 @@
+# Release verification beside the main CI: the browser suite on a hardware GPU, and against the live site.
+name: Verify
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  # The browser suite in a real window on a hardware GPU (Apple Silicon): the paths a software renderer cannot
+  # take (shaders built off the main thread, the title held for them) and the frame rate itself.
+  gpu:
+    name: test (hardware GPU)
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run test:e2e
+        env:
+          GPU: hardware
+
+  # Once main is deployed, the suite again, against the live site.
+  live:
+    name: test (live site)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Wait for this commit to be deployed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 60); do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" --jq .state)
+            echo "deployment status: $state"
+            [ "$state" = success ] && exit 0
+            [ "$state" = failure ] && exit 1
+            sleep 10
+          done
+          exit 1
+      - run: npm run test:e2e
+        env:
+          BASE_URL: https://cold-start-iota.vercel.app
