@@ -1,0 +1,161 @@
+# GITCRAFT's own frame-rate check (TestCraft perf, GITCRAFT_WEBGL=hardware), for a production whose own machine has
+# no GPU. The production store arrives as an archive on a transport branch (.gitcraft-transport/), GITCRAFT's engine
+# re-runs its qa.perf task here on a hosted Apple Silicon runner, and the store leaves as an artifact with the
+# measurement recorded by the engine itself. Nothing about the check or its thresholds is changed. Two things differ
+# from the production's home machine, and both are printed in the log:
+#   paths     the store is moved from /root/.gitcraft and /home/user to this runner's home and back (path strings only);
+#   a window  the browser is opened in a real window. Headless, this runner cannot present even a cleared canvas at
+#             60 Hz, so a headless frame rate measures the runner; the first step shows that on every run.
+name: GITCRAFT hardware performance check
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.gitcraft-transport/**']
+  workflow_dispatch:
+    inputs:
+      store_ref:
+        description: "branch that holds .gitcraft-transport/ (store.tgz and request.json)"
+        required: true
+permissions:
+  contents: read
+env:
+  GITCRAFT_COMMIT: c199aa862de35eb5c6f1597a35d31e5630ab8a8b
+  GITCRAFT_RUNTIME: c199aa8-20261220T155903Z-787
+  HOME_PROJECT: /home/user/COLD-START
+  HOME_GITCRAFT: /root/.gitcraft
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    outputs:
+      present: ${{ steps.look.outputs.present }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.store_ref || github.ref }}
+      - id: look
+        run: |
+          if [ -f .gitcraft-transport/request.json ] && [ -f .gitcraft-transport/store.tgz ]; then echo "present=true" >> "$GITHUB_OUTPUT"
+          else echo "present=false" >> "$GITHUB_OUTPUT"; echo "No request on this branch: nothing to measure."; fi
+  perf:
+    needs: request
+    if: needs.request.outputs.present == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: The transport branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.store_ref || github.ref }}
+          path: transport
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: The project, at the commit being verified
+        run: |
+          commit=$(python3 -c "import json;print(json.load(open('transport/.gitcraft-transport/request.json'))['commit'])")
+          git clone -q "https://github.com/$GITHUB_REPOSITORY" "$HOME/COLD-START"
+          git -C "$HOME/COLD-START" checkout -q --detach "$commit"
+          git -C "$HOME/COLD-START" log --oneline -1
+      - name: GITCRAFT, at the version that made the production, and a browser
+        run: |
+          rt="$HOME/.gitcraft/runtimes/$GITCRAFT_RUNTIME"
+          mkdir -p "$rt" && cd "$rt"
+          git init -q && git fetch -q --depth 1 https://github.com/scottyfncodes/GITCRAFT "$GITCRAFT_COMMIT" && git checkout -q FETCH_HEAD
+          ln -s "$rt" "$HOME/.gitcraft/runtime"
+          python3 -m venv "$HOME/.gitcraft/studio/venv"
+          "$HOME/.gitcraft/studio/venv/bin/pip" install -q -r studio/requirements.txt
+          mkdir -p "$HOME/pw" && cd "$HOME/pw" && npm init -y >/dev/null && npm i --silent playwright@1.63.0 && npx playwright install chromium
+          # the same Playwright, opening its browser in a window
+          mkdir -p "$HOME/windowed"
+          echo '{"name":"windowed","main":"index.js"}' > "$HOME/windowed/package.json"
+          cat > "$HOME/windowed/index.js" <<'JS'
+          const pw = require(process.env.HOME + '/pw/node_modules/playwright');
+          const launch = pw.chromium.launch.bind(pw.chromium);
+          pw.chromium.launch = (options = {}) => launch({ ...options, headless: false });
+          module.exports = pw;
+          JS
+          echo "CHROMIUM_PATH=$(node -e "console.log(require('playwright').chromium.executablePath())")" >> "$GITHUB_ENV"
+      - name: What this runner can present with almost nothing to draw, headless and in a window
+        run: |
+          cat > "$HOME/pw/pace.cjs" <<'JS'
+          (async () => {
+            for (const [name, mod] of [['headless', process.env.HOME + '/pw/node_modules/playwright'], ['window', process.env.HOME + '/windowed']]) {
+              const { chromium } = require(mod);
+              const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'] });
+              const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+              await page.setContent('<canvas id=c width=1280 height=800></canvas>');
+              await page.evaluate(() => { const gl = document.getElementById('c').getContext('webgl2'); let i = 0; const draw = () => { gl.clearColor((i++ % 60) / 60, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); requestAnimationFrame(draw); }; draw(); });
+              await page.waitForTimeout(2000);
+              const r = await page.evaluate(() => new Promise((ok) => { const at = []; const tick = (t) => { at.push(t); if (t - at[0] < 4000) requestAnimationFrame(tick); else { const g = at.slice(1).map((x, i) => x - at[i]).sort((a, b) => a - b); ok({ fps: +(1000 * g.length / (at[at.length - 1] - at[0])).toFixed(1), p95_ms: +g[Math.floor(g.length * 0.95)].toFixed(1) }); } }; requestAnimationFrame(tick); }));
+              console.log(`a canvas cleared once a frame, ${name}:`, JSON.stringify(r));
+              await browser.close();
+            }
+          })();
+          JS
+          node "$HOME/pw/pace.cjs"
+      - name: The production store, moved to this runner's paths
+        run: |
+          mkdir -p "$HOME/.gitcraft/productions"
+          tar xzf transport/.gitcraft-transport/store.tgz -C "$HOME/.gitcraft/productions"
+          cat > "$HOME/move.py" <<'PY'
+          import os, sys
+          store, pairs = sys.argv[1], [p.split('=', 1) for p in sys.argv[2:]]
+          n = 0
+          for d, dirs, files in os.walk(store):
+              dirs[:] = [x for x in dirs if not (d == store and x in ('tasks', 'snapshots'))]   # task outputs are hashed: never touched
+              for f in files:
+                  if not f.endswith(('.json', '.jsonl')): continue
+                  p = os.path.join(d, f); s = open(p, encoding='utf-8').read(); t = s
+                  for a, b in pairs: t = t.replace(a, b)
+                  if t != s: open(p, 'w', encoding='utf-8').write(t); n += 1
+          print('path strings moved in', n, 'store files')
+          PY
+          id=$(python3 -c "import json;print(json.load(open('transport/.gitcraft-transport/request.json'))['production'])")
+          echo "PRODUCTION=$id" >> "$GITHUB_ENV"
+          python3 "$HOME/move.py" "$HOME/.gitcraft/productions/$id" "$HOME_PROJECT=$HOME/COLD-START" "$HOME_GITCRAFT=$HOME/.gitcraft"
+      - name: GITCRAFT re-runs qa.perf on this GPU
+        env:
+          GITCRAFT_WEBGL: hardware
+        run: |
+          export GITCRAFT_ROOTS="$HOME/COLD-START" PLAYWRIGHT_MODULE="$HOME/windowed"
+          cd "$HOME/.gitcraft/runtime/"
+          cat > "$HOME/drive.py" <<'PY'
+          import json, os, signal, subprocess, sys, time
+          pid, reason = sys.argv[1], sys.argv[2]
+          record = os.path.expanduser(f'~/.gitcraft/productions/{pid}/production.json')
+          def task():
+              return json.load(open(record))['tasks']['qa.perf']
+          before = len(task().get('attempts') or [])
+          run = subprocess.Popen([sys.executable, '-m', 'production', 'run', pid, '--workers', '1', '--retry', 'qa.perf', '--retry-reason', reason],
+                                 start_new_session=True, stdout=open(os.path.expanduser('~/run.out'), 'w'), stderr=subprocess.STDOUT)
+          t0 = time.time()
+          while time.time() - t0 < 900 and run.poll() is None:
+              time.sleep(0.2)
+              try: t = task()
+              except (OSError, ValueError): continue
+              if t['state'] in ('passed', 'failed', 'blocked') and len(t.get('attempts') or []) > before: break
+          # only qa.perf is this runner's to measure: everything else is re-measured on the production's own machine
+          if run.poll() is None: os.killpg(run.pid, signal.SIGKILL)
+          t = task()
+          print(json.dumps({k: t.get(k) for k in ('state', 'reason', 'error', 'gate_results', 'measured_fingerprint')}, indent=1)[:3000])
+          print(json.dumps((t.get('attempts') or [])[-1], indent=1)[:2000])
+          print(open(os.path.expanduser('~/run.out')).read()[-1500:])
+          PY
+          python3 "$HOME/drive.py" "$PRODUCTION" "Measured on a hardware GPU (GitHub-hosted Apple Silicon runner, in a window): the production's own machine draws in software, which left this check verification-incomplete."
+          cat "$HOME/.gitcraft/productions/$PRODUCTION/tasks/qa.perf/perf_report.json" | python3 -c "import json,sys;d=json.load(sys.stdin);print(json.dumps(d['checks'],indent=1));print(json.dumps([r.get('perf') for r in d['results']],indent=1))"
+      - name: The store, moved back to its home paths
+        run: |
+          python3 "$HOME/move.py" "$HOME/.gitcraft/productions/$PRODUCTION" "$HOME/COLD-START=$HOME_PROJECT" "$HOME/.gitcraft=$HOME_GITCRAFT"
+          cd "$HOME/.gitcraft/productions" && tar czf "$HOME/store.tgz" "$PRODUCTION"
+          shasum -a 256 "$HOME/store.tgz"
+          tar czf "$HOME/changed.tgz" "$PRODUCTION/production.json" "$PRODUCTION/events.jsonl" "$PRODUCTION/handoffs" "$PRODUCTION/snapshots" "$PRODUCTION/tasks/qa.perf"
+          shasum -a 256 "$HOME/changed.tgz"
+          echo "CHANGED-BEGIN"; python3 -c "import base64,os,textwrap;print('\n'.join(textwrap.wrap(base64.b64encode(open(os.path.expanduser('~/changed.tgz'),'rb').read()).decode(),4000)))"; echo "CHANGED-END"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitcraft-production-store
+          path: ~/store.tgz
+          retention-days: 3

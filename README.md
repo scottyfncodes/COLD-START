@@ -25,6 +25,7 @@ npm ci
 npm start        # http://127.0.0.1:5173
 npm test         # simulation, world generation, saves from every release, and a bot that plays to the cold start
 npm run test:e2e # the real page in Chromium, phone and desktop (BASE_URL=… to test a deployment)
+GPU=hardware npm run test:e2e # the same, in a real window on this machine's GPU (adds the frame-rate test)
 ```
 
 There is no build step. The page is plain ES modules; three.js and the fonts are pinned in
