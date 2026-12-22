@@ -4,7 +4,7 @@
 # measurement recorded by the engine itself. Nothing about the check or its thresholds is changed. Two things differ
 # from the production's home machine, and both are printed in the log:
 #   paths     the store is moved from /root/.gitcraft and /home/user to this runner's home and back (path strings only);
-#   a window  the browser is opened in a real window. Headless, this runner cannot present even an empty page at
+#   a window  the browser is opened in a real window. Headless, this runner cannot present even a cleared canvas at
 #             60 Hz, so a headless frame rate measures the runner; the first step shows that on every run.
 name: GITCRAFT hardware performance check
 on:
@@ -24,7 +24,21 @@ env:
   HOME_PROJECT: /home/user/COLD-START
   HOME_GITCRAFT: /root/.gitcraft
 jobs:
+  request:
+    runs-on: ubuntu-latest
+    outputs:
+      present: ${{ steps.look.outputs.present }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.store_ref || github.ref }}
+      - id: look
+        run: |
+          if [ -f .gitcraft-transport/request.json ] && [ -f .gitcraft-transport/store.tgz ]; then echo "present=true" >> "$GITHUB_OUTPUT"
+          else echo "present=false" >> "$GITHUB_OUTPUT"; echo "No request on this branch: nothing to measure."; fi
   perf:
+    needs: request
+    if: needs.request.outputs.present == 'true'
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -64,7 +78,7 @@ jobs:
           module.exports = pw;
           JS
           echo "CHROMIUM_PATH=$(node -e "console.log(require('playwright').chromium.executablePath())")" >> "$GITHUB_ENV"
-      - name: What this runner can present with nothing to draw, headless and in a window
+      - name: What this runner can present with almost nothing to draw, headless and in a window
         run: |
           cat > "$HOME/pw/pace.cjs" <<'JS'
           (async () => {
@@ -72,10 +86,11 @@ jobs:
               const { chromium } = require(mod);
               const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'] });
               const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-              await page.setContent('<p>empty</p>');
-              await page.waitForTimeout(1500);
+              await page.setContent('<canvas id=c width=1280 height=800></canvas>');
+              await page.evaluate(() => { const gl = document.getElementById('c').getContext('webgl2'); let i = 0; const draw = () => { gl.clearColor((i++ % 60) / 60, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); requestAnimationFrame(draw); }; draw(); });
+              await page.waitForTimeout(2000);
               const r = await page.evaluate(() => new Promise((ok) => { const at = []; const tick = (t) => { at.push(t); if (t - at[0] < 4000) requestAnimationFrame(tick); else { const g = at.slice(1).map((x, i) => x - at[i]).sort((a, b) => a - b); ok({ fps: +(1000 * g.length / (at[at.length - 1] - at[0])).toFixed(1), p95_ms: +g[Math.floor(g.length * 0.95)].toFixed(1) }); } }; requestAnimationFrame(tick); }));
-              console.log(`empty page, ${name}:`, JSON.stringify(r));
+              console.log(`a canvas cleared once a frame, ${name}:`, JSON.stringify(r));
               await browser.close();
             }
           })();
