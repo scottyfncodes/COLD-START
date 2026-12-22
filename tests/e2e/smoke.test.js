@@ -1,6 +1,7 @@
 // Browser smoke test: the real page, in Chromium, at phone and desktop sizes.
-//   npm run test:e2e            against a local server
-//   BASE_URL=https://… npm run test:e2e   against a deployment
+//   npm run test:e2e                       against a local server, drawn in software
+//   GPU=hardware npm run test:e2e          the same, in a real window on this machine's GPU
+//   BASE_URL=https://… npm run test:e2e    against a deployment
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -8,15 +9,35 @@ import { chromium } from 'playwright';
 import { serve } from '../../tools/serve.mjs';
 
 const PHONE = { width: 390, height: 664 }, DESKTOP = { width: 1280, height: 800 };
+const HARDWARE = process.env.GPU === 'hardware';
 let server, browser, base;
+
+// A deployment's host can answer an automated client with a challenge page in place of the file it asked for
+// (Vercel marks the response x-vercel-mitigated). That is the host refusing the test's network, not the game
+// failing. It is counted and named, and the page is asked for again; whatever else goes wrong is still a failure.
+const challenged = new WeakMap(), forget = new WeakMap();
+let challenges = 0, askedAgain = 0;
+const isChallenge = (r) => !!r.headers()['x-vercel-mitigated'];
+function noteChallenge(r) {
+  if (!isChallenge(r)) return;
+  challenges++;
+  try { const page = r.frame().page(); challenged.set(page, (challenged.get(page) || 0) + 1); } catch { /* not a page's request */ }
+}
 
 before(async () => {
   if (process.env.BASE_URL) base = process.env.BASE_URL.replace(/\/?$/, '/');
   else { server = await serve(0); base = `http://127.0.0.1:${server.address().port}/`; }
-  // software WebGL, so the test runs the same on a laptop and on a CI runner with no GPU
-  browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  // software WebGL by default, so the test runs the same on a laptop and on a CI runner with no GPU
+  browser = await chromium.launch(HARDWARE
+    ? { headless: false, args: ['--use-gl=angle', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'] }
+    : { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...a) => { const context = await newContext(...a); context.on('response', noteChallenge); return context; };
 });
-after(async () => { await browser?.close(); server?.close(); });
+after(async () => {
+  if (challenges) console.log(`# the host challenged this client: ${challenges} responses refused, ${askedAgain} page loads asked for again`);
+  await browser?.close(); server?.close();
+});
 // A test that fails part-way must not leave its page rendering under the tests that follow.
 const opened = new Set();
 afterEach(async () => { for (const c of opened) await c.close().catch(() => {}); opened.clear(); });
@@ -26,14 +47,27 @@ async function open(viewport, { touch = false } = {}) {
   opened.add(context);
   const page = await context.newPage();
   const errors = [];
+  forget.set(page, () => { errors.length = 0; });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  page.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+  page.on('response', (r) => { if (r.status() >= 400) errors.push(`${isChallenge(r) ? 'the host challenged this client (not the game): ' : ''}${r.status()} ${r.url()}`); });
   await page.goto(base);
   return { context, page, errors };
 }
 const game = (page) => page.evaluate(() => ({ state: window.__game.state, depth: window.__game.depth, dug: window.__game.blocksDug, funding: window.__game.funding }));
-const ready = (page) => page.waitForSelector('#title[data-ready]', { timeout: 30000 });
+// The title is up and the first picture behind it. A load the host challenged is waited out and asked for again.
+async function ready(page) {
+  for (let attempt = 0, since = Date.now(); ; ) {
+    try { return await page.waitForSelector('#title[data-ready]', { timeout: 1000 }); } catch (e) {
+      if (!challenged.get(page)) { if (Date.now() - since < 30000) continue; throw e; }
+      if (++attempt > 3) throw new Error('the host challenged this client on every attempt (x-vercel-mitigated): the test could not reach the game');
+      askedAgain++;
+      await page.waitForTimeout(30000);          // the challenge says when to come back: retry-after 30
+      challenged.delete(page); forget.get(page)?.();
+      await page.reload(); since = Date.now();
+    }
+  }
+}
 
 test('loads to the title with nothing missing, on a phone and on a desktop', async () => {
   for (const viewport of [PHONE, DESKTOP]) {
@@ -357,12 +391,17 @@ test('where shaders build off the main thread, the title waits for the first pic
   opened.add(context);
   const page = await context.newPage();
   await page.addInitScript(() => {
-    const S = window.__boot = { programs: 0, draws: 0, drawsAtTitle: -1 };
+    const S = window.__boot = { programs: 0, draws: 0, drawsAtTitle: -1, stoodIn: false };
     const P = WebGL2RenderingContext.prototype;
     // the software renderer under test cannot build shaders in parallel; real browsers can, so stand in for them
+    // there, and only there: on a real GPU the browser's own answer is the one used
     const DONE = 0x91B1, ext = P.getExtension, param = P.getProgramParameter;
-    P.getExtension = function (name) { return name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: DONE } : ext.call(this, name); };
-    P.getProgramParameter = function (program, name) { return name === DONE ? true : param.call(this, program, name); };
+    P.getExtension = function (name) {
+      const real = ext.call(this, name);
+      if (name !== 'KHR_parallel_shader_compile' || real) return real;
+      S.stoodIn = true; return { COMPLETION_STATUS_KHR: DONE };
+    };
+    P.getProgramParameter = function (program, name) { return name === DONE && S.stoodIn ? true : param.call(this, program, name); };
     const link = P.linkProgram; P.linkProgram = function (...a) { S.programs++; return link.apply(this, a); };
     for (const n of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const f = P[n]; P[n] = function (...a) { S.draws++; return f.apply(this, a); }; }
     new MutationObserver(() => { const t = document.getElementById('title'); if (t && !t.hidden && S.drawsAtTitle < 0) S.drawsAtTitle = S.draws; }).observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
@@ -371,6 +410,7 @@ test('where shaders build off the main thread, the title waits for the first pic
   await ready(page);
   const atTitle = await page.evaluate(() => ({ ...window.__boot }));
   assert.ok(atTitle.drawsAtTitle > 0, 'the scene behind the title was drawn before the title was offered');
+  if (HARDWARE) assert.equal(atTitle.stoodIn, false, 'on a real GPU the browser itself builds shaders in parallel');
   await page.click('#btn-start');
   await page.keyboard.down('ArrowDown');
   await page.waitForFunction(() => window.__game.blocksDug >= 2, null, { timeout: 30000 });
@@ -464,6 +504,48 @@ test('a missing asset ends in a readable notice, not a blank screen', { skip: !!
   await page.waitForSelector('#error:not([hidden])', { timeout: 30000 });
   assert.match(await page.textContent('#error-title'), /could not start/i);
   assert.equal(await page.isVisible('#error-retry'), true);
+  await context.close();
+});
+
+test('a script the host refuses ends in a readable notice, not an endless loading bar', { skip: !!process.env.BASE_URL }, async () => {
+  const context = await browser.newContext({ viewport: PHONE });
+  opened.add(context);
+  const page = await context.newPage();
+  // what a host's challenge looks like from the page: a web page where a script should be
+  await page.route('**/src/game/sim.js', (r) => r.fulfill({ status: 403, contentType: 'text/html', body: '<!doctype html><title>Checking your browser</title>' }));
+  await page.goto(base);
+  await page.waitForSelector('#error:not([hidden])', { timeout: 30000 });
+  assert.equal(await page.isVisible('#loading'), false);
+  assert.match(await page.textContent('#error-title'), /could not start/i);
+  assert.match(await page.textContent('#error-text'), /did not arrive/i);
+  assert.equal(await page.isVisible('#error-retry'), true);
+  await context.close();
+});
+
+test('on a hardware GPU the dig is drawn by that GPU and holds thirty frames a second', { skip: !HARDWARE }, async (t) => {
+  const { context, page, errors } = await open(DESKTOP);
+  await ready(page);
+  const gpu = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2'), info = gl.getExtension('WEBGL_debug_renderer_info');
+    return { renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), parallel: !!gl.getExtension('KHR_parallel_shader_compile') };
+  });
+  t.diagnostic(`renderer: ${gpu.renderer}; shaders built in parallel: ${gpu.parallel}`);
+  assert.doesNotMatch(gpu.renderer, /swiftshader|llvmpipe|software|basic render/i, 'a hardware run must not be drawn in software');
+  await page.click('#btn-start');
+  await page.keyboard.down('ArrowDown');
+  await page.waitForFunction(() => window.__game.blocksDug >= 2, null, { timeout: 30000 });
+  const frames = await page.evaluate(() => new Promise((ok) => {
+    const at = [];
+    const tick = (now) => { at.push(now); if (now - at[0] < 4000) requestAnimationFrame(tick); else ok(at); };
+    requestAnimationFrame(tick);
+  }));
+  await page.keyboard.up('ArrowDown');
+  const gaps = frames.slice(1).map((x, i) => x - frames[i]).sort((a, b) => a - b);
+  const fps = 1000 * gaps.length / (frames[frames.length - 1] - frames[0]), p95 = gaps[Math.floor(gaps.length * 0.95)];
+  t.diagnostic(`digging for four seconds: ${fps.toFixed(1)} frames a second, 95th percentile frame ${p95.toFixed(1)} ms`);
+  assert.ok(fps >= 30, `${fps.toFixed(1)} frames a second`);
+  assert.ok(p95 <= 60, `95th percentile frame ${p95.toFixed(1)} ms`);
+  assert.deepEqual(errors, []);
   await context.close();
 });
 

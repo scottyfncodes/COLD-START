@@ -183,6 +183,15 @@
   <noscript><p class="noscript">COLD START needs JavaScript to dig.</p></noscript>
 </main>
 
-<script type="module" src="src/main.js"></script>
+<script>
+  // If the game's own code does not arrive there is nothing running to say so: say it from here.
+  function codeDidNotArrive() {
+    document.getElementById('loading').hidden = true;
+    document.getElementById('error-text').textContent = 'Part of the game did not arrive. Check your connection and try again.';
+    document.getElementById('error').hidden = false;
+    document.getElementById('error-retry').addEventListener('click', () => location.reload(), { once: true });
+  }
+</script>
+<script type="module" src="src/main.js" onerror="codeDidNotArrive()"></script>
 </body>
 </html>
