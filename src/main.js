@@ -13,6 +13,7 @@ import { advanceStory, recordCurio } from './game/story.js';
 import { globalTemp, freeze01 } from './game/climate.js';
 import { loadAssets } from './render/assets.js';
 import { createView } from './render/view.js';
+import { createPace } from './render/pace.js';
 import { createInput } from './input/input.js';
 import { createAudio } from './audio/audio.js';
 import { createUi } from './ui/ui.js';
@@ -171,17 +172,8 @@ async function boot() {
     tellStory();
   }
 
-  // A device that cannot keep up gets fewer pixels, not fewer frames: measured a second or so at a time, and
-  // only ever downwards, so the picture never flickers between two sizes.
-  const SHARP = [1, 0.8, 0.64];
-  let sharp = 0, slowT = 0, slowN = 0;
-  function watchPace(ms) {
-    if (ms > 1500) return;                   // the tab was away: not the pace of play
-    slowT += ms; slowN++;
-    if (slowN < 50 && slowT < 2500) return;      // fifty frames, or as many as fit in two and a half seconds
-    if (slowT / slowN > 25 && sharp < SHARP.length - 1) view.setQuality(SHARP[++sharp]);
-    slowT = slowN = 0;
-  }
+  // a machine that cannot keep up is given a smaller picture, not a slower game
+  const pace = createPace();
 
   let last = performance.now(), acc = 0, raf = 0, simMs = 0;
   function frame(now) {
@@ -189,7 +181,8 @@ async function boot() {
     const ms = now - last, dt = Math.min(0.1, ms / 1000);
     last = now;
     if (!paused) {
-      watchPace(ms);
+      const scale = pace(ms);
+      if (scale) view.setQuality(scale);
       acc += dt;
       const events = [];
       while (acc >= STEP) {
