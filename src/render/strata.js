@@ -106,7 +106,10 @@ uniform float uJoltT;
 varying vec3 vP;
 const float ROWS = ${ROWS}.0, HALF = ${(W / 2).toFixed(1)};
 
-vec4 grain(vec2 p){ return texture2D(uNoise, p); }
+// How fine a mip to read is worked out once, not left to the hardware: that works it out by comparing
+// neighbouring pixels, which is only defined while they all take the same branch. f: repeats per metre.
+float gPx;                                        // metres to a pixel
+vec4 grain(vec2 p, float f){ return textureLod(uNoise, p, max(0.0, log2(gPx * f * 256.0))); }
 float hash(float n){ return fract(sin(n * 91.345) * 47453.5453); }
 int cellAt(vec2 q){
   int x = int(clamp(floor(q.x + HALF + 1.0), 0.0, ${GX - 1}.0)), y = int(clamp(floor(-q.y), 0.0, ROWS - 1.0));
@@ -147,7 +150,7 @@ void rock(int m, vec2 p, float row, vec4 g1, vec4 g2, float micro, out vec3 alb,
   int k = int(uKind[m].x + 0.5);
   gloss = uKind[m].y; emi = vec3(0.0); facet = vec2(0.0);
   if (k == 0) {                                   // soil: clods, stones, and roots at the very top
-    vec4 st = grain(p * vec2(0.19, 0.24) + 0.37), big = grain(p * vec2(0.075, 0.1) + 0.11);
+    vec4 st = grain(p * vec2(0.19, 0.24) + 0.37, 0.24), big = grain(p * vec2(0.075, 0.1) + 0.11, 0.1);
     // stones lie in drifts, a few of them large, and are mostly the colour of the ground they came out of
     float few = 0.86 - 0.30 * smoothstep(0.46, 0.66, g1.r);
     float stone = max(smoothstep(few, few + 0.05, st.b) * smoothstep(0.12, 0.2, st.g), smoothstep(0.87, 0.9, big.b) * smoothstep(0.09, 0.13, big.g));
@@ -155,11 +158,11 @@ void rock(int m, vec2 p, float row, vec4 g1, vec4 g2, float micro, out vec3 alb,
     alb = mix(alb, mix(B, C, 0.25 + 0.6 * fract(st.b * 7.0)) * 0.72, stone);
     alb *= mix(0.5, 1.0, smoothstep(0.1, 1.1, row + (g1.r - 0.5)));           // black at the top, where things used to grow
     h = g2.a * 0.5 + stone * 0.55 + g1.r * 0.3;
-    float root = smoothstep(0.022, 0.006, abs(grain(p * vec2(0.16, 0.05) + 0.7).r - 0.5)) * smoothstep(3.6, 0.4, row);
+    float root = smoothstep(0.022, 0.006, abs(grain(p * vec2(0.16, 0.05) + 0.7, 0.16).r - 0.5)) * smoothstep(3.6, 0.4, row);
     alb = mix(alb, vec3(0.42, 0.29, 0.17), root * 0.8); h += root * 0.3;
   } else if (k == 1) {                            // bands: each a different thickness, none of them straight
     float y = p.y + (g1.r - 0.45) * 1.1 + (g2.r - 0.5) * 0.12;
-    float band = grain(vec2(p.x * 0.006, y * 0.19)).r, thin = grain(vec2(p.x * 0.012 + 0.3, y * 0.83)).a;
+    float band = grain(vec2(p.x * 0.006, y * 0.19), 0.19).r, thin = grain(vec2(p.x * 0.012 + 0.3, y * 0.83), 0.83).a;
     alb = mix(A, B, smoothstep(0.28, 0.62, band * 0.75 + thin * 0.3));
     alb = mix(alb, C, smoothstep(0.62, 0.78, thin) * 0.75);
     h = thin * 0.75 + g2.a * 0.22;
@@ -167,7 +170,7 @@ void rock(int m, vec2 p, float row, vec4 g1, vec4 g2, float micro, out vec3 alb,
   } else if (k == 2) {                            // limestone: beds, joints, and what was living in it
     float bed = p.y * 1.7 + (g1.r - 0.5) * 1.0;
     float fb = abs(fract(bed) - 0.5) * 2.0;
-    vec4 jt = grain(vec2(p.x * 0.085 + floor(bed) * 0.31, floor(bed) * 0.137));
+    vec4 jt = grain(vec2(p.x * 0.085 + floor(bed) * 0.31, floor(bed) * 0.137), 0.085);
     float joint = min(smoothstep(0.99, 0.86, fb), 1.0);
     alb = mix(A, B, clamp(0.25 + jt.r * 0.8 + g2.a * 0.35 - 0.1, 0.0, 1.0));
     alb = mix(alb, C, smoothstep(0.55, 0.8, g2.r) * 0.6);
@@ -182,7 +185,7 @@ void rock(int m, vec2 p, float row, vec4 g1, vec4 g2, float micro, out vec3 alb,
       alb = mix(alb, mix(A * 0.5, C, 0.45 + 0.35 * coil + 0.14 * rib), on * 0.9); h = mix(h, 0.75 + coil * 0.12, on);
     }
   } else if (k == 3) {                            // grains: three minerals, each catching the lamp its own way
-    vec4 v = grain(p * 0.30 + (g2.r - 0.5) * 0.03), w = grain(p * 0.79 + 0.21);
+    vec4 v = grain(p * 0.30 + (g2.r - 0.5) * 0.03, 0.30), w = grain(p * 0.79 + 0.21, 0.79);
     float pick = v.b;
     alb = pick < 0.36 ? A : pick < 0.8 ? B : C;
     alb = mix(alb, w.b < 0.3 ? A : B, 0.35);
@@ -191,9 +194,9 @@ void rock(int m, vec2 p, float row, vec4 g1, vec4 g2, float micro, out vec3 alb,
     gloss *= 0.4 + 1.4 * step(0.8, pick);
   } else if (k == 4) {                            // basalt: standing columns, and heat between them the deeper it gets
     vec2 q = vec2(p.x + (g1.r - 0.5) * 0.5, p.y * 0.22 + g1.a * 0.03);
-    vec4 v = grain(q * 0.105 + 0.11);
+    vec4 v = grain(q * 0.105 + 0.11, 0.105);
     float seam = smoothstep(0.02, 0.13, v.g);
-    float ves = smoothstep(0.62, 0.7, grain(p * 0.9).a);
+    float ves = smoothstep(0.62, 0.7, grain(p * 0.9, 0.9).a);
     alb = mix(A, B, clamp(0.2 + v.b * 0.75 + g2.a * 0.25 - ves * 0.4, 0.0, 1.0)); alb = mix(alb, C, smoothstep(0.75, 1.0, g2.r + g2.a * 0.3) * 0.5);
     alb *= mix(0.35, 1.0, seam);
     h = seam * 0.9 + g2.a * 0.25 - ves * 0.3; facet = vec2((hash(v.b * 9.0) - 0.5) * 1.1, 0.0);
@@ -201,7 +204,7 @@ void rock(int m, vec2 p, float row, vec4 g1, vec4 g2, float micro, out vec3 alb,
     float glow = smoothstep(0.075, 0.0, v.g) * smoothstep(0.42, 0.7, g1.r + 0.12 * sin(uTime * 0.7 + p.y * 0.8));
     emi = vec3(1.0, 0.22, 0.03) * glow * warm * 1.1;
   } else if (k == 5) {                            // crystal: big flat facets
-    vec4 v = grain(p * 0.155 + (g2.r - 0.5) * 0.012), w = grain(p * 0.41 + 0.6);
+    vec4 v = grain(p * 0.155 + (g2.r - 0.5) * 0.012, 0.155), w = grain(p * 0.41 + 0.6, 0.41);
     alb = mix(A, B, v.b * 0.85 + 0.15 * w.b);
     float gem = step(0.94, w.b) * smoothstep(0.03, 0.14, w.g);
     alb = mix(alb, C, gem * 0.9);
@@ -218,8 +221,10 @@ void rock(int m, vec2 p, float row, vec4 g1, vec4 g2, float micro, out vec3 alb,
 void main(){
   vec2 p = vP.xy;
   float row = -p.y, out01 = max(0.0, abs(p.x) - HALF);
-  vec4 g1 = grain(p * 0.113), g2 = grain(p * 0.47 + 0.13);
+  gPx = max(abs(dFdx(p.x)), 1e-5);
+  vec4 g1 = grain(p * 0.113, 0.113), g2 = grain(p * 0.47 + 0.13, 0.47);
   vec3 stone = texture2D(uStone, p * 0.31).rgb;
+  vec3 sn = texture2D(uStoneN, p * 0.31).xyz * 2.0 - 1.0;
   float micro = clamp(dot(stone, vec3(0.7)) * 1.25, 0.0, 1.3);
 
   vec2 fuv = vec2((p.x + HALF + 1.0) / ${GX}.0, row / ROWS), e = vec2(1.0 / ${FW}.0, 1.0 / ${FH}.0);
@@ -249,7 +254,7 @@ void main(){
 
   // which rock: the grid, read through a wobble that grows once nobody is digging there
   vec2 q = p + vec2((g1.r - 0.47) * 0.9 + (g2.r - 0.47) * 0.5, (g1.b - 0.5) * 0.0 + (g2.r - 0.47) * 0.45 + (g2.a - 0.5) * 0.22) * 0.8;
-  float roll = (grain(vec2(p.x * 0.011, 0.31)).r - grain(vec2(HALF * sign(p.x) * 0.011, 0.31)).r) * min(out01 * 0.8, 9.0);
+  float roll = (grain(vec2(p.x * 0.011, 0.31), 0.011).r - grain(vec2(HALF * sign(p.x) * 0.011, 0.31), 0.011).r) * min(out01 * 0.8, 9.0);
   q.y += roll;
   int host = hostAt(q);
   int m = host, om = 0;
@@ -262,7 +267,7 @@ void main(){
   // the back wall is a metre further off: it slides against the face as the camera moves
   vec2 bp = p - V.xy / max(V.z, 0.3) * 0.95 * hole;
   if (hole > 0.5) {
-    g1 = grain(bp * 0.113 + 0.21); g2 = grain(bp * 0.47 + 0.4);
+    g1 = grain(bp * 0.113 + 0.21, 0.113); g2 = grain(bp * 0.47 + 0.4, 0.47);
     rock(hostAt(vec2(bp.x, bp.y + (g1.r - 0.47) * 0.5)), bp, -bp.y, g1, g2, micro, alb, h, gloss, emi, facet);
   } else rock(m, p + vec2(0.0, roll), row, g1, g2, micro, alb, h, gloss, emi, facet);
 
@@ -275,7 +280,7 @@ void main(){
     int ok = int(-uKind[om].x + 0.5) - 1;          // 1.. for ores
     float od = (f.g - 0.5) + (g2.r - 0.47) * 0.75 + (g1.a - 0.5) * 0.35;
     if (ok >= 1 && ok <= 5) {
-      vec4 c1 = grain(p * 0.33 + 0.17), c2 = grain(p * 0.83 + 0.5);
+      vec4 c1 = grain(p * 0.33 + 0.17, 0.33), c2 = grain(p * 0.83 + 0.5, 0.83);
       // solid in the middle, broken into nodules at the edge
       float body = smoothstep(-0.02, 0.03, od - 0.10 + (c1.g - 0.18) * 0.55);
       ore = body * seen;
@@ -284,7 +289,7 @@ void main(){
       vec2 of = (vec2(hash(c1.b * 53.0), hash(c1.b * 19.0)) - 0.5) * 1.8 + (vec2(hash(c2.b * 31.0), hash(c2.b * 77.0)) - 0.5) * 0.8;
       oc = mix(oc, C, step(0.86, c2.b) * (ok == 1 ? 0.3 : 0.75));
       if (ok == 3) oc = mix(oc, C * 0.9, smoothstep(0.62, 0.7, c1.b) * step(c1.b, 0.8));       // native metal in the green
-      if (ok == 2) oc *= 0.75 + 0.5 * smoothstep(0.3, 0.7, grain(vec2(p.x * 0.05, p.y * 0.8)).a);
+      if (ok == 2) oc *= 0.75 + 0.5 * smoothstep(0.3, 0.7, grain(vec2(p.x * 0.05, p.y * 0.8), 0.8).a);
       oc *= mix(0.3, 1.0, smoothstep(0.0, 0.09, c1.g));
       alb = mix(alb * mix(1.0, 0.55, smoothstep(-0.22, 0.0, od)), oc, ore);
       facet = mix(facet, of, ore); gloss = mix(gloss, uKind[om].y * 1.5, ore); h = mix(h, smoothstep(0.0, 0.2, c1.g) + 0.5, ore);
@@ -292,7 +297,7 @@ void main(){
       emi += oc * ore * (ok >= 4 ? 0.22 : ok == 1 ? 0.0 : 0.035);
     } else if (ok == 6) {
       float in01 = smoothstep(0.1, 0.45, f.g) * seen;
-      vec4 c = grain(p * 0.135 + (g2.r - 0.5) * 0.05 + 0.27);
+      vec4 c = grain(p * 0.135 + (g2.r - 0.5) * 0.05 + 0.27, 0.135);
       float vein = smoothstep(0.085, 0.0, c.g) * in01, wide = smoothstep(0.3, 0.0, c.g) * in01;
       float beat = 0.72 + 0.28 * sin(uTime * 6.5 + p.y * 2.0);
       alb = mix(alb, uA[om], wide * 0.7);
@@ -305,7 +310,7 @@ void main(){
     vec4 R = uRelics[i];                           // top row, height in metres, atlas top and bottom
     float v = (row - R.x) / R.y;
     if (v > 0.0 && v < 1.0 && abs(p.x) < 4.2) {
-      vec4 r = texture2D(uRelic, vec2(((hole > 0.5 ? bp.x : p.x) + 4.2) / 8.4, mix(R.z, R.w, v)));
+      vec4 r = textureGrad(uRelic, vec2(((hole > 0.5 ? bp.x : p.x) + 4.2) / 8.4, mix(R.z, R.w, v)), vec2(gPx / 8.4, 0.0), vec2(0.0, gPx / R.y * (R.w - R.z)));
       float a = r.a * seen * (1.0 - ore) * (hole > 0.5 ? 1.0 : 0.9);
       alb = mix(alb, r.rgb * (0.7 + 0.5 * g2.a), a); h += a * 0.45; gloss = mix(gloss, 0.12, a); facet *= 1.0 - a; emi *= 1.0 - a;
     }
@@ -314,10 +319,11 @@ void main(){
   // relief
   vec2 dp = vec2(max(abs(dFdx(p.x)), 1e-5), max(abs(dFdy(p.y)), 1e-5));
   vec2 slope = clamp(vec2(dFdx(h) * sign(dFdx(p.x)), dFdy(h) * sign(dFdy(p.y))) / dp * 0.055, -0.9, 0.9);
-  vec3 sn = texture2D(uStoneN, p * 0.31).xyz * 2.0 - 1.0;
   float lip = smoothstep(0.34, 0.0, abs(d + 0.05));
   vec2 bevel = -gr * 4.6 * lip;
   if (hole > 0.5) bevel = -gr * 5.5 * (1.0 - back);
+  // beside pixels that left early there is nothing to compare with
+  if (seen < 0.15 && uDay < 0.05 && f.b < 0.15 && max(L.r, L.b) < 0.02) slope = vec2(0.0);
   vec3 N = normalize(vec3(-slope + sn.xy * 0.55 + facet * 0.75 + bevel, 1.0));
 
   // light: which way it comes from is which way it gets brighter
@@ -368,7 +374,7 @@ void main(){
     if (row < 128.0) {
       fl += 0.035 * sin(p.x * 5.0 + uTime * 1.8) + 0.02 * sin(p.x * 11.0 - uTime * 2.6);
       float wet = smoothstep(-0.02, 0.03, fl) * seen;
-      vec4 c1 = grain(p * 0.21 + vec2(uTime * 0.012, uTime * 0.02)), c2 = grain(p * 0.29 - vec2(uTime * 0.016, 0.0));
+      vec4 c1 = grain(p * 0.21 + vec2(uTime * 0.012, uTime * 0.02), 0.21), c2 = grain(p * 0.29 - vec2(uTime * 0.016, 0.0), 0.29);
       float caustic = pow(1.0 - clamp(abs(c1.g - c2.g) * 2.6, 0.0, 1.0), 5.0);
       vec3 water = col * vec3(0.25, 0.62, 0.72) + vec3(0.006, 0.045, 0.06) + L * vec3(0.10, 0.34, 0.40) * (0.35 + caustic * 1.1);
       water += vec3(0.5, 0.85, 0.95) * smoothstep(0.07, 0.0, abs(fl - 0.02)) * (0.10 + dot(L, vec3(0.3)));
@@ -376,7 +382,7 @@ void main(){
     } else {
       float hot = smoothstep(-0.03, 0.05, fl);
       vec2 mp = p + (vec2(g1.r, g2.r) - 0.5) * 0.7 + vec2(0.0, uTime * 0.05);
-      vec4 c1 = grain(mp * 0.10), c2 = grain(mp * 0.33 + vec2(uTime * 0.01, 0.0));
+      vec4 c1 = grain(mp * 0.10, 0.10), c2 = grain(mp * 0.33 + vec2(uTime * 0.01, 0.0), 0.33);
       // plates of skin riding on it, thin where it moves, with the heat showing between them
       float skin = smoothstep(0.03, 0.22, c1.g + (c2.r - 0.5) * 0.28) * smoothstep(0.02, 0.30, fl + (g2.r - 0.5) * 0.3);
       vec3 lava = mix(vec3(2.9, 0.82, 0.07), vec3(0.30, 0.022, 0.004), skin * (0.72 + 0.28 * c1.b));

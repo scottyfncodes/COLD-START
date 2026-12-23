@@ -261,6 +261,8 @@ export function createUi({ sim, view, settings, career, actions }) {
   function openMenu(on) {
     if (rt.mode === 'title' && on) return;
     menuOpen = on; show(dom.menu, on); actions.pause(on);
+    // what is in the air stays in the air
+    for (const n of document.querySelectorAll('.fly, #floats span')) for (const m of n.getAnimations()) { if (on) m.pause(); else m.play(); }
     if (on) { syncMenu(); dom['btn-resume'].focus({ preventScroll: true }); }
   }
   dom['btn-menu'].addEventListener('click', () => { actions.sound('ui'); openMenu(true); });
@@ -311,17 +313,14 @@ export function createUi({ sim, view, settings, career, actions }) {
   dom['btn-relay'].addEventListener('click', () => actions.relay());
 
   // an ore chip flies from the rock face to the pack readout
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
   function fly(item, x, y) {
     if (document.querySelectorAll('.fly').length > 8) return;
     const from = view.project(x, y), to = dom.pack.getBoundingClientRect();
     const chip = el('i', `fly ${item}`);
-    chip.style.transform = `translate(${from.x - 6}px, ${from.y - 6}px)`;
     document.body.append(chip);
-    requestAnimationFrame(() => {
-      chip.style.transform = `translate(${to.left + 8}px, ${to.top + 2}px) scale(0.6)`;
-      chip.style.opacity = '0.4';
-    });
-    setTimeout(() => chip.remove(), 460);
+    chip.animate([{ transform: `translate(${from.x - 6}px, ${from.y - 6}px)`, opacity: 1 }, { transform: `translate(${to.left + 8}px, ${to.top + 2}px) scale(0.6)`, opacity: 0.4 }],
+      { duration: still.matches ? 1 : 430, easing: 'cubic-bezier(0.5, 0, 0.3, 1)' }).onfinish = () => chip.remove();
   }
 
   // a word that rises out of the rock where the thing happened

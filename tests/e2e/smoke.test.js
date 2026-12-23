@@ -344,6 +344,21 @@ test('arriving somewhere new does not rebuild every material on screen', async (
   await context.close();
 });
 
+// Where two screenshots differ, for the failure message.
+const where = (page, a, b) => page.evaluate(async (shots) => {
+  const [p, q] = await Promise.all(shots.map(async (s) => {
+    const img = await createImageBitmap(new Blob([Uint8Array.from(atob(s), (c) => c.charCodeAt(0))])), g = new OffscreenCanvas(img.width, img.height).getContext('2d');
+    g.drawImage(img, 0, 0); return g.getImageData(0, 0, img.width, img.height);
+  }));
+  let n = 0, most = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+  for (let i = 0; i < p.data.length; i++) {
+    const d = Math.abs(p.data[i] - q.data[i]); if (!d) continue;
+    const x = (i >> 2) % p.width, y = Math.floor((i >> 2) / p.width);
+    n++; most = Math.max(most, d); x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  return `at ${x0},${y0} to ${x1},${y1}: ${n} values, by up to ${most}`;
+}, [a, b].map((s) => s.toString('base64')));
+
 test('pausing straight after a strike holds the whole picture still, and the notice waits', async () => {
   const { context, page, errors } = await open(DESKTOP);
   await ready(page);
@@ -361,7 +376,7 @@ test('pausing straight after a strike holds the whole picture still, and the not
   const dug = (await game(page)).dug;
   const frames = [];
   for (let i = 0; i < 4; i++) { frames.push(await page.screenshot()); await page.waitForTimeout(300); }
-  for (let i = 1; i < frames.length; i++) assert.ok(frames[i].equals(frames[0]), `frame ${i} of the paused game differs from the first`);
+  for (let i = 1; i < frames.length; i++) if (!frames[i].equals(frames[0])) assert.fail(`frame ${i} of the paused game differs from the first ${await where(page, frames[0], frames[i])}`);
   assert.equal((await game(page)).dug, dug);
   await page.keyboard.press('Escape');
   await page.keyboard.down('ArrowDown');
