@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WORLD, FEEL, ECONOMY, HAZARD, PACK_SIZES } from '../../src/game/config.js';
+import { WORLD, FEEL, ECONOMY, HAZARD, PACK_SIZES, FLOW, PLUNGE } from '../../src/game/config.js';
 import { M } from '../../src/game/materials.js';
 import { newState, packCount } from '../../src/game/state.js';
 import { createSim } from '../../src/game/sim.js';
@@ -106,8 +106,9 @@ test('an undermined boulder warns, then falls, and crushes whoever stayed under 
   run(sim, DOWN, 6, () => sim.rt.cy === 2 && !sim.rt.move && !sim.rt.falling);
   const ev = run(sim, RIGHT, 6, (seen) => seen.some((e) => e.type === 'boulderWarn'));
   assert.ok(types(ev).includes('boulderWarn'));
-  // keep walking in under it and stand there
-  const after = run(sim, RIGHT, HAZARD.boulder_warn_s + 1.5, () => sim.rt.mode === 'incident');
+  // walk in under it and stand there
+  run(sim, RIGHT, 0.5, () => sim.rt.cx === x + 1 && !sim.rt.move);
+  const after = run(sim, NONE, HAZARD.boulder_warn_s + 1.5, () => sim.rt.mode === 'incident');
   assert.equal(sim.rt.mode, 'incident');
   assert.ok(after.some((e) => e.type === 'incident' && e.cause === 'boulder'));
   run(sim, NONE, HAZARD.incident_s + 0.2);
@@ -233,4 +234,79 @@ test('events raised between updates are delivered with the next one', () => {
   const s = blank(); const sim = createSim(s); sim.begin();
   sim.openCamp();
   assert.ok(types(sim.update(1 / 60, NONE)).includes('camp'));
+});
+
+// ---- rhythm: runs, plunges and veins ----
+
+test('breaking rock without a break builds a run, quickens the swing and starts overtime', () => {
+  const s = blank(M.SOIL); s.tool = 1; const sim = createSim(s); sim.begin();
+  const at = [];
+  let t = 0;
+  const ev = [];
+  while (sim.rt.run < FLOW.full && t < 20) { for (const e of sim.update(1 / 60, DOWN)) { ev.push(e); if (e.type === 'break') at.push(t); } t += 1 / 60; }
+  assert.equal(sim.rt.run, FLOW.full);
+  assert.equal(ev.filter((e) => e.type === 'run' && e.began).length, 1, 'overtime is announced once');
+  assert.ok(at.at(-1) - at.at(-2) < at[1] - at[0], 'the twelfth block takes less time than the second');
+  // and standing about ends it, with one summary
+  const over = run(sim, NONE, FLOW.window_s + 0.5).filter((e) => e.type === 'runOver');
+  assert.deepEqual([sim.rt.run, over.length, s.stats.run], [0, 1, FLOW.full]);
+});
+
+test('a run ends on something the tool cannot cut, and on the hoist', () => {
+  const s = blank(M.SOIL); s.tool = 1; s.cells.fill(M.GRANITE, 4 * W, 5 * W); const sim = createSim(s); sim.begin();
+  run(sim, DOWN, 8, (seen) => seen.some((e) => e.type === 'clank'));
+  assert.equal(sim.rt.run, 0);
+  run(sim, RIGHT, 3, () => sim.rt.run >= 1);
+  assert.ok(sim.rt.run >= 1);
+  run(sim, { ...NONE, hoist: true }, 0.05);
+  assert.equal(sim.rt.run, 0);
+});
+
+test('overtime pays half again on ore, on the spot; a short run does not', () => {
+  const s = blank(M.SOIL); s.tool = 1; s.packTier = 2; const x = WORLD.shaftX;
+  s.cells[2 * W + x] = M.IRON; s.cells[14 * W + x] = M.IRON;
+  const sim = createSim(s); sim.begin();
+  const ev = run(sim, DOWN, 20, () => sim.rt.cy >= 15);
+  const pays = ev.filter((e) => e.type === 'overtimePay');
+  assert.deepEqual(pays.map((e) => [e.y, e.pay]), [[14, ECONOMY.royalty.iron * FLOW.overtime_pay]]);
+  assert.equal(s.stats.overtime, pays[0].pay);
+});
+
+test('dropping with the tool held down spends the fall on the rock; a short drop or an idle one does not', () => {
+  const fall = (rows, input, tool = 1) => {
+    const s = blank(M.LIMESTONE); s.tool = tool; const x = WORLD.shaftX;
+    for (let y = 0; y < rows; y++) s.cells[y * W + x] = M.AIR;
+    const sim = createSim(s); sim.begin();
+    const seen = run(sim, input, 3, (ev) => ev.some((e) => e.type === 'land'));
+    return { broke: seen.filter((e) => e.type === 'break' && e.cause === 'plunge').length, row: sim.rt.cy, seen };
+  };
+  const deep = fall(6, DOWN);
+  assert.ok(deep.broke >= 2, `broke ${deep.broke}`);
+  assert.equal(deep.row, 5 + deep.broke, 'and the digger ends up at the bottom of what they broke');
+  assert.ok(deep.seen.some((e) => e.type === 'plunge' && e.n === deep.broke));
+  assert.equal(fall(6, NONE).broke, 0);
+  assert.equal(fall(1, DOWN).broke, 0);
+  assert.equal(fall(8, DOWN, 0).broke, 0, 'and a shovel is still not rated for rock');
+  assert.ok(fall(60, DOWN).broke <= PLUNGE.max_m * PLUNGE.per_m * 2, 'a very long drop is no better than a long one');
+});
+
+test('a plunge stops at ore when the pack is full', () => {
+  const s = blank(M.LIMESTONE); s.tool = 1; const x = WORLD.shaftX;
+  for (let y = 0; y < 8; y++) s.cells[y * W + x] = M.AIR;
+  s.cells[8 * W + x] = M.IRON; s.pack.iron = PACK_SIZES[0];
+  const sim = createSim(s); sim.begin();
+  run(sim, DOWN, 3, (ev) => ev.some((e) => e.type === 'land'));
+  assert.equal(s.cells[8 * W + x], M.IRON);
+  assert.equal(packCount(s), PACK_SIZES[0]);
+});
+
+test('clearing the whole of a vein pays for it again, once', () => {
+  const s = blank(M.SOIL); s.tool = 1; const x = WORLD.shaftX;
+  for (const y of [1, 2, 3]) s.cells[y * W + x] = M.COAL;
+  s.cells[9 * W + x] = M.COAL;                               // a lone piece is not a vein
+  const sim = createSim(s); sim.begin();
+  const ev = run(sim, DOWN, 12, () => sim.rt.cy >= 10);
+  const paid = ev.filter((e) => e.type === 'vein');
+  assert.deepEqual(paid.map((e) => [e.item, e.size, e.pay]), [['coal', 3, 3 * ECONOMY.royalty.coal]]);
+  assert.equal(s.stats.veins, 1);
 });

@@ -2,6 +2,10 @@
 // the thermal tap is the first thing the operation builds that the surface answers to.
 
 import { CLIMATE } from './config.js';
+import { termsOf } from './lots.js';
+
+// Degrees a minute with nothing slowing it: a hard winter is in more of a hurry.
+const rate = (state) => CLIMATE.per_minute_c * (termsOf(state).cooling || 1);
 
 // The global mean with the old core, at a moment on the play clock.
 function before(state, clock) {
@@ -9,7 +13,7 @@ function before(state, clock) {
   const cooling = Math.min(clock, tap, valve) / 60;                    // minutes at the full rate
   const tapped = Math.max(0, Math.min(clock, valve) - tap) / 60;       // minutes with the tap slowing it
   const open = Math.max(0, clock - valve) / 60;                        // minutes with the valve open
-  const low = Math.max(CLIMATE.floor_c, CLIMATE.start_c + CLIMATE.per_minute_c * (cooling + tapped * CLIMATE.tap_factor));
+  const low = Math.max(CLIMATE.floor_c, CLIMATE.start_c + rate(state) * (cooling + tapped * CLIMATE.tap_factor));
   return Math.min(CLIMATE.start_c, low + CLIMATE.valve_per_minute_c * open);
 }
 
@@ -31,11 +35,11 @@ function risen(state) {
 export function trend(state) {
   if (state.startClock != null) return risen(state) >= 1 ? 0 : ((CLIMATE.target_c - before(state, state.startClock)) / CLIMATE.start_rise_s) * 60;
   if (state.valveClock != null) return globalTemp(state) >= CLIMATE.start_c ? 0 : CLIMATE.valve_per_minute_c;
-  return CLIMATE.per_minute_c * (state.tapClock != null ? CLIMATE.tap_factor : 1);
+  return rate(state) * (state.tapClock != null ? CLIMATE.tap_factor : 1);
 }
 
 // The global mean before any tap, at a given moment on the play clock.
-export const tempAt = (clock) => Math.max(CLIMATE.floor_c, CLIMATE.start_c + CLIMATE.per_minute_c * (clock / 60));
+export const tempAt = (state, clock) => Math.max(CLIMATE.floor_c, CLIMATE.start_c + rate(state) * (clock / 60));
 
 // 0 chilly, 1 frost, 2 freezing, 3 frozen over, 4 deep freeze
 export function stageOf(temp) {

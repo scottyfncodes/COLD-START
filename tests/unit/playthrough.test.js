@@ -27,13 +27,14 @@ for (const seed of [1, 42, 20261220]) {
 }
 
 // Phase Three, from a new dig to the cold start. The bot keeps a wall between itself and the melt
-// where it can, and takes its chances where it cannot.
+// where it can, and takes its chances where it cannot. The floor is three minutes: runs and plunges make
+// quicker work of the mantle, and the stock shelf sells what the core is short of.
 for (const seed of [1, 7, 20261220]) {
   test(`Phase Three can be finished from a new dig (seed ${seed})`, () => {
     const r = play(seed, { maxSeconds: 120 * 60, until: 'start' });
     assert.ok(r.done, `stuck at ${r.depth} m with ${JSON.stringify(r.marks)}`);
     const phaseThree = r.seconds - r.marks.wheel;
-    assert.ok(phaseThree > 4 * 60 && phaseThree < 20 * 60, `Phase Three took ${phaseThree} s`);
+    assert.ok(phaseThree > 3 * 60 && phaseThree < 20 * 60, `Phase Three took ${phaseThree} s`);
     for (const gate of ['mantle', 'core', 'start']) assert.ok(gate in r.marks, `never reached ${gate}`);
     assert.equal(r.depth, 298);
   });

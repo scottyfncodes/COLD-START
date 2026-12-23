@@ -1,7 +1,7 @@
 // The view: owns the renderer, the scene and the camera, and turns simulation events into what you see.
 
 import * as THREE from 'three';
-import { WORLD, FEEL, START } from '../game/config.js';
+import { WORLD, FEEL, START, FLOW } from '../game/config.js';
 import { MATERIALS, hostOf, M } from '../game/materials.js';
 import { globalTemp, freeze01, spring01 } from '../game/climate.js';
 import { createBlocks, wx, wy } from './blocks.js';
@@ -31,7 +31,7 @@ export function createView(canvas, assets, sim) {
   const fx = createFx(scene);
   const rig = createRig(scene);
   const surface = createSurface(scene, assets, fx, rig);
-  const blocks = createBlocks(scene, assets, state);
+  const blocks = createBlocks(renderer, scene, assets, state);
   const digger = createDigger(scene);
   const anomaly = createAnomaly(scene, rig);
 
@@ -56,6 +56,8 @@ export function createView(canvas, assets, sim) {
   });
 
   const cam = { x: 0, y: 2, dist: 24, lookY: 2, aspect: 1, halfH: 8 };
+  const rockAt = (x, y) => y < 0 && sim.solidAt(Math.floor(x + W / 2), Math.floor(-y));
+  let breathT = 1;
   let time = 0, quality = 1, wasEnding = false, startWas = -1;
   // the last seconds of the cold start are watched from the surface
   const ending = () => sim.rt.mode === 'reveal' && sim.rt.revealKey === 'start' && sim.rt.revealT >= START.cut_s;
@@ -83,19 +85,21 @@ export function createView(canvas, assets, sim) {
       switch (e.type) {
         case 'hit': {
           const col = MATERIALS[e.mat].color;
-          blocks.strike(e.x, e.y);
+          blocks.strike(e.x, e.y, sim.rt.aim);
           fx.chips(wx(e.x), wy(e.y), col, e.tool === 'drill' ? 2 : 4, { speed: 2.6, dir: sim.rt.aim });
           if (MATERIALS[e.mat].family === 'soft') fx.puff(wx(e.x), wy(e.y), col, 1, 0.7);
+          digger.struck(e.tool === 'shovel' || e.tool === 'pickaxe' ? 1 : 0.15);
           fx.kick(e.tool === 'drill' ? FEEL.hit_shake_m * 0.5 : FEEL.hit_shake_m);
           break;
         }
         case 'clank':
-          blocks.strike(e.x, e.y);
+          blocks.strike(e.x, e.y, sim.rt.aim);
           fx.chips(wx(e.x) - sim.rt.aim.x * 0.4, wy(e.y) + sim.rt.aim.y * 0.4, '#fff1c8', 6, { speed: 4.5, glow: true, size: 0.45 });
           fx.kick(FEEL.hit_shake_m * 0.8);
           break;
         case 'break': {
           const col = MATERIALS[e.mat].color;
+          if (e.cause === 'plunge') fx.chips(wx(e.x), wy(e.y) + 0.5, col, 8, { speed: 6.5, size: 1.4 });
           fx.chips(wx(e.x), wy(e.y), col, e.cause === 'blast' ? 7 : 13, { speed: e.cause === 'blast' ? 7 : 4.2, size: 1.25 });
           fx.puff(wx(e.x), wy(e.y), MATERIALS[hostOf(e.y)].color, e.cause === 'blast' ? 1 : 3);
           fx.kick(FEEL.break_shake_m);
@@ -109,6 +113,22 @@ export function createView(canvas, assets, sim) {
           digger.land(e.speed);
           if (e.speed > 6) { fx.puff(wx(e.x), wy(e.y) - 0.4, MATERIALS[hostOf(e.y)].color, 3); fx.kick(Math.min(0.14, e.speed / 120)); }
           break;
+        case 'plunge': {
+          // straight through the floor: dust up the hole behind, sparks where it stopped
+          fx.kick(Math.min(0.5, 0.16 + e.n * 0.07));
+          const col = MATERIALS[hostOf(Math.max(0, e.y))].color;
+          fx.puff(wx(e.x), wy(e.y), col, 4 + e.n * 2, 1.5);
+          fx.chips(wx(e.x), wy(e.y), '#ffd9a0', 6 + e.n * 3, { speed: 6, glow: true, size: 0.45 });
+          blocks.flash(e.x, e.y, 2 + Math.min(4, e.n));
+          break;
+        }
+        case 'run': if (e.began) { fx.chips(wx(sim.rt.cx), wy(sim.rt.cy), '#ff9a4a', 22, { speed: 6, glow: true, size: 0.5 }); blocks.flash(sim.rt.cx, sim.rt.cy, 3); } break;
+        case 'vein': {
+          const col = MATERIALS[{ coal: M.COAL, iron: M.IRON, copper: M.COPPER, tungsten: M.TUNGSTEN, nickel: M.NICKEL }[e.item]].color;
+          fx.chips(wx(e.x), wy(e.y), e.item === 'coal' ? '#d8e2ea' : col, 24, { speed: 7, glow: true, size: 0.6 });
+          blocks.flash(e.x, e.y, 4); fx.kick(0.1);
+          break;
+        }
         case 'boulderWarn': fx.puff(wx(e.x), wy(e.y) - 0.45, '#8e8a86', 2, 0.7); break;
         case 'boulderDrop': blocks.markDirty(); break;
         case 'boulderLand':
@@ -120,7 +140,7 @@ export function createView(canvas, assets, sim) {
           fx.kick(0.45);
           fx.puff(wx(e.x), wy(e.y), '#d8cfc0', 10, 2.2);
           fx.chips(wx(e.x), wy(e.y), '#ffd08a', 26, { speed: 9, glow: true, size: 0.7 });
-          flash.position.set(wx(e.x), wy(e.y), 1.5); flash.intensity = 260;
+          flash.position.set(wx(e.x), wy(e.y), 1.5); flash.intensity = 260; blocks.flash(e.x, e.y, 9);
           blocks.markDirty();
           break;
         case 'water': fx.chips(wx(e.x), wy(e.y) + 0.3, '#7fc4e0', 6, { speed: 3, size: 0.6 }); break;
@@ -157,11 +177,12 @@ export function createView(canvas, assets, sim) {
     const portrait = cam.aspect < 1;
 
     let lookX = 0, lookY, dist, lift;
-    const follow = distanceFor(LEASE_VIEW);
+    // in overtime the picture leans in a little
+    const follow = distanceFor(LEASE_VIEW) * (mode === 'playing' && rt.run >= FLOW.overtime ? 0.94 : 1);
     if (mode === 'title') {
       dist = distanceFor(portrait ? 12.5 : 22) * (portrait ? 1 : 0.92);
-      lookY = portrait ? 3.1 : 1.6; lift = 2.4;
-      lookX = Math.sin(time * 0.12) * 0.25;
+      lookY = portrait ? 1.7 : 0.6; lift = 2.4;
+      lookX = Math.sin(time * 0.12) * 0.25 - (portrait ? 0 : 4.2);        // clear of the title, which stands on the left
     } else if (ending()) {
       // the camp, framed as the title has it: this is where the dig started. Then, slowly, in on the
       // project board, which by the time the report arrives can be read.
@@ -193,7 +214,8 @@ export function createView(canvas, assets, sim) {
       const near = (row) => (rt.py < row ? THREE.MathUtils.clamp((rt.py - (row - 9)) / 7, 0, 1) : 0);
       // less of it on a phone, where the objective plate would otherwise sit on the digger
       const peer = Math.max(near(WORLD.valveRow), near(WORLD.coreRow)) * (portrait ? 1.5 : 2.6);
-      lookY = THREE.MathUtils.lerp(py - 0.8 + ahead - peer, surfaceY, surfaceK);
+      // what is under the digger matters more than what is over them
+      lookY = THREE.MathUtils.lerp(py - (portrait ? 1.9 : 1.2) + ahead - peer, surfaceY, surfaceK);
       lift = THREE.MathUtils.lerp(1.7, 2.4, surfaceK);
       if (mode === 'camp' && !portrait) lookX = 3.2;        // leave room for the requisitions panel on the right
     }
@@ -242,10 +264,10 @@ export function createView(canvas, assets, sim) {
       blocks.setWindow(-(cam.lookY + cam.halfH + 3), -(cam.lookY - cam.halfH - 2));
       blocks.setFreeze(freeze); blocks.setSpring(spring01(temp));
       const top = ending();
-      blocks.update(dt, sim, time);
       for (const l of rig) l.intensity = 0;          // whoever is in view claims them below
       digger.update(dt, sim, time);
       surface.update(dt, time, freeze, state, sim, top ? 0 : depth01, spring01(temp));
+      blocks.update(dt, sim, time, camera, top ? 0 : depth01, surface.sun);
       anomaly.update(time, dt, sim, cam.lookY);
       // each time the new core turns over, and when it catches, the picture feels it, however far back the camera is
       const startT = sim.rt.mode === 'reveal' && sim.rt.revealKey === 'start' ? sim.rt.revealT : -1;
@@ -255,7 +277,12 @@ export function createView(canvas, assets, sim) {
         if (startWas < START.catch_s && startT >= START.catch_s) fx.kick(0.3 * scale);
       }
       startWas = startT;
-      fx.update(dt);
+      const under = sim.rt.mode !== 'title' && !top && depth01 > 0.05;
+      fx.update(dt, rockAt);
+      fx.drift(dt, time, digger.root.position.x, digger.root.position.y, under ? blocks.strata.sample : null);
+      // breath, for as long as it is cold enough down there to see it
+      breathT -= dt;
+      if (breathT <= 0) { breathT = 2.1; if (sim.rt.mode === 'playing' && sim.rt.cy < 40 && dt > 0) fx.puff(digger.root.position.x + sim.rt.facing * 0.42, digger.root.position.y + 0.2, '#cfe0ea', 1, 0.42, 0.75); }
 
       // charges
       while (chargeMeshes.length < sim.rt.charges.length) { const m = new THREE.Mesh(chargeGeo, chargeMat); scene.add(m); chargeMeshes.push(m); }

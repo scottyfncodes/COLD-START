@@ -16,6 +16,11 @@ wherever room is made for them, to the core at 298 m, which wants replacing and 
 - **Phone:** drag anywhere to dig in that direction. `Hoist` takes you to the surface camp.
 - **Desktop:** arrow keys or WASD to dig, `Space` to hoist, `E` to place a blasting charge, `R` to place a coolant relay, `Esc` for the menu.
 
+Digging without a break builds a **run**: each block quickens the next, and from the eighth it is
+overtime and ore pays half again. Keep the tool pointing down as you drop into a hole and you **plunge**
+straight through the floor. Clear every last piece of a **vein** and it pays twice. When a lease is done,
+or done with, the next is one of three **lots**, each with its core sample and its own terms.
+
 The dig saves itself in the browser as you go.
 
 ## Run it
@@ -36,7 +41,7 @@ There is no build step. The page is plain ES modules; three.js and the fonts are
 | Where | What |
 | --- | --- |
 | `src/game/` | The simulation, with no DOM and no rendering: world generation, digging, hazards, machines, economy, climate, story, saves. `sim.update(dt, input)` returns the events that happened. |
-| `src/render/` | three.js view of the simulation: instanced rock, the digger, the surface camp that freezes as the planet cools, effects. |
+| `src/render/` | three.js view of the simulation. `strata.js` draws the whole cut of rock as one surface: a baked field of what is solid, ore and liquid, a light grid, and one shader. Around it, the digger, the surface camp that freezes as the planet cools, effects. |
 | `src/ui/`, `styles/` | Title, HUD, the requisitions sheet, reports. Reads the simulation; changes go through actions in `src/main.js`. |
 | `src/input/`, `src/audio/` | One-thumb stick and keyboard; WebAudio mix and synthesised strikes. |
 | `tools/playthrough.mjs` | A bot that plays the lease to the cold start through the real simulation: `node tools/playthrough.mjs [--tap \| --valve] [seed …]`. Used for tuning and by the tests. |

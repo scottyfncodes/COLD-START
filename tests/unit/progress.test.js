@@ -158,6 +158,10 @@ test('a finished lease is counted once, and commendations accumulate across leas
   // and so is the core
   clean.built.core = true; clean.flags.started = true; clean.startClock = 50 * 60;
   assert.deepEqual(fileLease(career, clean).map((c) => c.id).sort(), ['dry', 'phase3']);
+  assert.equal(grade(career), 'Excavator of Record');
+  // the two for how it was dug
+  clean.stats.run = 40; clean.stats.plunge = 5;
+  assert.deepEqual(fileLease(career, clean).map((c) => c.id).sort(), ['gravity', 'overtime']);
   assert.deepEqual([career.leases, earnedCount(career)], [2, COMMENDATIONS.length]);
   assert.equal(allowance(career), COMMENDATIONS.length * ALLOWANCE_PER_COMMENDATION);
   assert.equal(grade(career), 'Excavator of Record');

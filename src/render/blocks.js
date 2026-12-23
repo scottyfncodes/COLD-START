@@ -1,157 +1,83 @@
-// The strata: every cell in view drawn as a bevelled 1 m block, instanced by material family.
-// Unlit (unsurveyed) rock is drawn dark, ore sits proud of the face as faceted nuggets, dug cells
-// show the back wall of the cut. Rebuilt only when the world or the lit set changes.
+// Everything in the cut that is a thing rather than rock: hatches, relays, boulders, finds, the shaft
+// furniture and the paperwork nailed to the edges. The rock, and what is liquid in it, is strata.js,
+// which this owns and feeds: where the lamp is, what else glows, and what is being dug.
+// Rebuilt only when the world or the window on it changes.
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../../vendor/RoundedBoxGeometry.js';
-import { mergeGeometries } from '../../vendor/BufferGeometryUtils.js';
-import { WORLD, FEEL } from '../game/config.js';
-import { M, MATERIALS, hostOf } from '../game/materials.js';
-import { cooled } from '../game/deep.js';
-import { crackTexture, sideRockTexture, signTexture, platingTexture } from './textures.js';
+import { mergeGeometries, mergeVertices } from '../../vendor/BufferGeometryUtils.js';
+import { WORLD, LAMP_RADII } from '../game/config.js';
+import { M, MATERIALS } from '../game/materials.js';
+import { signTexture, platingTexture } from './textures.js';
+import { createRelics } from './relics.js';
+import { createStrata } from './strata.js';
 
 const { width: W, rows: H } = WORLD;
 export const wx = (x) => x - (W - 1) / 2;
 export const wy = (row) => -(row + 0.5);
 
-const tint = MATERIALS.map((m) => new THREE.Color(m.color || '#000000'));
-const COOL = new THREE.Color('#2c6f8f'), HOT = new THREE.Color('#a8321a');
-const EMBER = new THREE.Color(0.62, 0.13, 0.02);
 // Inside the return line and the supply line only one column is cells: the hatch, and the manway.
-// The rest of each is drawn as one piece. Returns that column, or -1 outside both lines.
-const lineColumn = (row) => (row >= WORLD.anomalyRow && row < WORLD.deepRow ? WORLD.hatchX : row >= WORLD.valveRow && row < WORLD.mantleRow ? WORLD.manX : -1);
-const inLine = (row) => lineColumn(row) >= 0;
-const _m = new THREE.Matrix4(), _c = new THREE.Color(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1);
+// The rest of each is drawn as one piece.
+const inLine = (row) => (row >= WORLD.anomalyRow && row < WORLD.deepRow) || (row >= WORLD.valveRow && row < WORLD.mantleRow);
+const _m = new THREE.Matrix4(), _c = new THREE.Color(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _z = new THREE.Vector3(0, 0, 1);
 
-// scale: how much of the tile one 1 m cell shows (sand is fine-rippled, so soil shows less of it and reads as strata)
-function perCellUv(material, scale = 0.5) {
-  const k = scale.toFixed(3);
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
-      #ifdef USE_INSTANCING
-        vec2 cellOffset = fract(instanceMatrix[3].xy * vec2(0.37, 0.53));
-        #ifdef USE_MAP
-          vMapUv = vMapUv * ${k} + cellOffset;
-        #endif
-        #ifdef USE_ROUGHNESSMAP
-          vRoughnessMapUv = vRoughnessMapUv * ${k} + cellOffset;
-        #endif
-        #ifdef USE_AOMAP
-          vAoMapUv = vAoMapUv * ${k} + cellOffset;
-        #endif
-        #ifdef USE_NORMALMAP
-          vNormalMapUv = vNormalMapUv * ${k} + cellOffset;
-        #endif
-      #endif`);
-  };
-  return material;
-}
-
-function nuggetGeometry() {
-  const spots = [[-0.2, 0.18, 0.15], [0.2, 0.08, 0.13], [-0.05, -0.2, 0.17], [0.24, -0.24, 0.1], [-0.28, -0.1, 0.09], [0.05, 0.28, 0.08]];
-  const parts = spots.map(([x, y, r], i) => {
-    const g = new THREE.IcosahedronGeometry(r, 0);
-    g.rotateX(i * 1.3); g.rotateY(i * 0.7);
-    g.scale(1, 1, 0.75);
-    g.translate(x, y, 0.47);
-    return g;
-  });
-  return mergeGeometries(parts);
-}
-
-// A volatile seam is a bright fissure across the face of the block, not something to collect.
-function fissureGeometry() {
-  const pts = [[-0.42, 0.3], [-0.18, 0.08], [-0.02, 0.2], [0.14, -0.12], [0.3, -0.04], [0.42, -0.34]];
-  const parts = [];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
-    const g = new THREE.BoxGeometry(Math.hypot(bx - ax, by - ay) + 0.05, 0.075 - i * 0.008, 0.06);
-    g.rotateZ(Math.atan2(by - ay, bx - ax));
-    g.translate((ax + bx) / 2, (ay + by) / 2, 0.5);
-    parts.push(g);
+// A boulder: a stone that has been rolled about, not a die.
+function boulderGeometry() {
+  const g = mergeVertices(new THREE.IcosahedronGeometry(0.5, 4).deleteAttribute('normal').deleteAttribute('uv')), pos = g.attributes.position, v = new THREE.Vector3(), uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = Math.sin(v.x * 7.1 + 1.3) * Math.sin(v.y * 6.3 + 0.4) * Math.sin(v.z * 6.7 + 2.1) + 0.5 * Math.sin(v.x * 13 + v.y * 11 + 0.7);
+    v.multiplyScalar(0.96 + n * 0.09); v.y *= 0.94; v.z *= 0.86;
+    pos.setXYZ(i, v.x, v.y, v.z); uv[i * 2] = v.x * 0.6 + 0.5; uv[i * 2 + 1] = v.y * 0.6 + 0.5;
   }
-  for (const [x, y, len, rot] of [[-0.1, 0.3, 0.2, 1.1], [0.2, -0.28, 0.18, -1.9]]) {
-    const g = new THREE.BoxGeometry(len, 0.04, 0.05); g.rotateZ(rot); g.translate(x, y, 0.5); parts.push(g);
-  }
-  return mergeGeometries(parts);
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
 }
 
-export function createBlocks(scene, assets, state) {
+// Something in the rock: a corner of a thing with straight edges, which nothing down here should have.
+function findGeometry() {
+  return mergeGeometries([
+    new RoundedBoxGeometry(0.46, 0.3, 0.3, 2, 0.05).rotateZ(0.24),
+    new THREE.TorusGeometry(0.11, 0.028, 6, 12, Math.PI).rotateZ(0.24).translate(-0.045, 0.15, 0).toNonIndexed(),
+  ]);
+}
+
+export function createBlocks(renderer, scene, assets, state) {
   const group = new THREE.Group();
   scene.add(group);
+  const strata = createStrata(renderer, scene, assets, state, createRelics());
 
-  const box = new RoundedBoxGeometry(1, 1, 1, 2, 0.07);
-  const MAX = 900;
+  // The rock leaves no depth, so that what stands in the tunnels can be drawn over it. This does: it
+  // keeps the sea and the far island from showing through the ground.
+  const curtain = new THREE.Mesh(new THREE.PlaneGeometry(1200, 420), new THREE.MeshBasicMaterial({ colorWrite: false }));
+  curtain.position.set(0, -210, -0.62); curtain.renderOrder = -4;
+  group.add(curtain);
+  // looking down into the top of the hole from the camp
+  const throat = new THREE.Mesh(new THREE.PlaneGeometry(W, 1.12), new THREE.MeshBasicMaterial({ color: '#0d0906' }));
+  throat.rotation.x = -Math.PI / 2; throat.position.set(0, -0.012, -0.06);
+  group.add(throat);
 
-  const rockMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.stoneColor, normalMap: assets.stoneNormal, roughnessMap: assets.stoneOrm, aoMap: assets.stoneOrm, roughness: 1, metalness: 0 }));
-  rockMat.color.setScalar(2.0);
-  rockMat.normalScale.set(0.9, 0.9);
-  const softMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.sandColor, normalMap: assets.sandNormal, roughnessMap: assets.sandOrm, aoMap: assets.sandOrm, roughness: 1, metalness: 0 }), 0.14);
-  softMat.color.setScalar(1.35);
-  softMat.normalScale.set(0.3, 0.3);
-  softMat.aoMapIntensity = 0.25;        // the sand AO is all ripple; at full strength it stripes the soil
-  const darkMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.stoneColor, roughness: 1, metalness: 0 }));
-  darkMat.color.setScalar(2.0);
-  const backMat = perCellUv(new THREE.MeshStandardMaterial({ map: assets.stoneColor, roughness: 1, metalness: 0 }));
-  backMat.color.setScalar(2.0);
-
-  const mesh = (geo, mat, count = MAX) => {
+  const mesh = (geo, mat, count) => {
     const im = new THREE.InstancedMesh(geo, mat, count);
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     im.frustumCulled = false;
     im.count = 0;
-    im.setColorAt(0, _c.set('#ffffff'));
     group.add(im);
     return im;
   };
 
-  const rock = mesh(box, rockMat);
-  const soft = mesh(box, softMat, 400);
-  const dark = mesh(box, darkMat);
-  const back = mesh(new THREE.PlaneGeometry(1, 1), backMat);
-  const nuggets = nuggetGeometry();
-  const ore = {
-    [M.COAL]: mesh(nuggets, new THREE.MeshStandardMaterial({ color: '#191a20', roughness: 0.25, metalness: 0.3, flatShading: true }), 200),
-    [M.IRON]: mesh(nuggets, new THREE.MeshStandardMaterial({ color: '#c8572c', roughness: 0.45, metalness: 0.55, flatShading: true, emissive: '#3a1206', emissiveIntensity: 0.6 }), 200),
-    [M.COPPER]: mesh(nuggets, new THREE.MeshStandardMaterial({ color: '#35c2a2', roughness: 0.35, metalness: 0.6, flatShading: true, emissive: '#06362c', emissiveIntensity: 0.7 }), 200),
-    [M.CURIO]: mesh(nuggets, new THREE.MeshStandardMaterial({ color: '#efe2c0', roughness: 0.6, metalness: 0.1, flatShading: true, emissive: '#57462a', emissiveIntensity: 0.8 }), 16),
-    [M.TUNGSTEN]: mesh(nuggets, new THREE.MeshStandardMaterial({ color: '#dfe6ff', roughness: 0.18, metalness: 0.9, flatShading: true, emissive: '#3a4a90', emissiveIntensity: 0.9 }), 120),
-    [M.NICKEL]: mesh(nuggets, new THREE.MeshStandardMaterial({ color: '#f2d25a', roughness: 0.28, metalness: 0.85, flatShading: true, emissive: '#6a4a08', emissiveIntensity: 0.9 }), 120),
-    [M.VOLATILE]: mesh(fissureGeometry(), new THREE.MeshStandardMaterial({ color: '#fff0c0', roughness: 0.6, metalness: 0, emissive: '#ff6a12', emissiveIntensity: 3 }), 60),
-  };
-  const seamMat = ore[M.VOLATILE].material;
-  const hatch = mesh(box, new THREE.MeshStandardMaterial({ map: platingTexture(), color: '#e8d6a8', roughness: 0.4, metalness: 0.8 }), 16);
-  // melt: liquid rock, bright enough to see by. It lights the rock around the nearest of it.
-  const meltMat = perCellUv(new THREE.MeshStandardMaterial({ color: '#7a1c04', roughness: 0.5, metalness: 0, emissive: '#ff5a0a', emissiveMap: assets.stoneColor, emissiveIntensity: 2.4 }));
-  const melt = mesh(new THREE.BoxGeometry(1, 1, 0.98), meltMat, 160);
-  const meltGlow = new THREE.PointLight('#ff7a2a', 0, 9, 1.6);
-  group.add(meltGlow);
-  let meltLit = false;        // the light stays in the scene and goes dark: see rig.js
+  const hatch = mesh(new RoundedBoxGeometry(1, 1, 1, 2, 0.07), new THREE.MeshStandardMaterial({ map: platingTexture(), color: '#e8d6a8', roughness: 0.4, metalness: 0.8 }), 16);
+  const finds = mesh(findGeometry(), new THREE.MeshStandardMaterial({ color: '#d8a24a', roughness: 0.35, metalness: 0.75, emissive: '#6b4310', emissiveIntensity: 0.7 }), 16);
   const relayGeo = mergeGeometries([new THREE.BoxGeometry(0.3, 0.42, 0.16), new THREE.TorusGeometry(0.1, 0.025, 6, 14).translate(0, 0.04, 0.09)]);
   const relayMat = new THREE.MeshStandardMaterial({ color: '#9fd8ee', roughness: 0.35, metalness: 0.6, emissive: '#35b8ff', emissiveIntensity: 1.2 });
   const relays = mesh(relayGeo, relayMat, 64);
-  const boulderGeo = new THREE.DodecahedronGeometry(0.5, 0);
-  boulderGeo.scale(1, 0.94, 0.9);
-  const boulders = mesh(boulderGeo, new THREE.MeshStandardMaterial({ map: assets.stoneColor, color: new THREE.Color(1.5, 1.45, 1.4), roughness: 0.95, flatShading: true }), 80);
-  const waterMat = new THREE.MeshStandardMaterial({ color: '#2f86ad', roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.78, emissive: '#0b2c40', emissiveIntensity: 0.8 });
-  const water = mesh(new THREE.BoxGeometry(1, 1, 0.96), waterMat, 60);
+  const boulders = mesh(boulderGeometry(), new THREE.MeshLambertMaterial({ map: assets.stoneColor, normalMap: assets.stoneNormal, color: new THREE.Color(1.9, 1.75, 1.6) }), 80);
   const snowGeo = new THREE.BoxGeometry(1.02, 0.1, 1.02); snowGeo.translate(0, 0.05, 0);
   const snow = mesh(snowGeo, new THREE.MeshStandardMaterial({ color: '#e8eef0', roughness: 0.85 }), W);
   const lamps = mesh(new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffd9a0' }), 24);
 
-  // Unsurveyed rock either side of the lease.
-  const sideTex = sideRockTexture();
-  const SIDE = 60;
-  // two stretches: the crust above the return line, and the hotter crust between it and the supply line
-  const STRETCHES = [[0, WORLD.anomalyRow, '#ffffff'], [WORLD.deepRow, WORLD.valveRow, '#ffb9a2'], [WORLD.mantleRow, WORLD.coreRow, '#9a8fe0']];
-  for (const [from, to, colour] of STRETCHES) {
-    for (const dir of [-1, 1]) {
-      const tex = sideTex.clone(); tex.needsUpdate = true; tex.repeat.set(SIDE, to - from);
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(SIDE, to - from), new THREE.MeshStandardMaterial({ map: tex, color: colour, roughness: 1 }));
-      wall.position.set(dir * (W / 2 + SIDE / 2), -(from + to) / 2, 0.5);
-      group.add(wall);
-    }
-  }
+  const STRETCHES = [[0, WORLD.anomalyRow], [WORLD.deepRow, WORLD.valveRow], [WORLD.mantleRow, WORLD.coreRow]];
   // Lease posts: hazard-striped edges where the Bureau's paperwork ends.
   const postMat = new THREE.MeshStandardMaterial({ color: '#ff6b1f', roughness: 0.6 });
   for (const [from, to] of STRETCHES) {
@@ -190,176 +116,131 @@ export function createBlocks(scene, assets, state) {
   group.add(tapPipe);
   const buckets = mesh(new THREE.BoxGeometry(0.22, 0.2, 0.2), new THREE.MeshStandardMaterial({ color: '#8a9096', roughness: 0.5, metalness: 0.7 }), 8);
 
-  const crackTex = crackTexture();
-  crackTex.repeat.set(1 / 3, 1);
-  const crack = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96), new THREE.MeshBasicMaterial({ map: crackTex, transparent: true, depthWrite: false }));
-  crack.visible = false;
-  group.add(crack);
+  let dirty = true, rowTop = 0, rowBottom = 30, top = 0, bottom = 30, freeze = 0, portrait = false;
+  const slot = new Map();      // cell index -> { id, x, y } for a boulder standing still
+  let shaftBottom = -1, still = 0, rocking = false;
+  // what is being dug, for the rock to give way under, and the jolt of the last strike
+  const jolt = strata.uniforms.uJolt.value;
+  const lamp = { x: 0, row: 0, r: 4, power: 0, ax: 0, ay: 1, color: new THREE.Color(1.0, 0.80, 0.55) }, flashLamp = { x: 0, row: 0, r: 7, power: 0, ax: 0, ay: 0, color: new THREE.Color(1.0, 0.72, 0.4) };
+  const lampsLit = [lamp, flashLamp];
 
-  let dirty = true, rowTop = 0, rowBottom = 30, freeze = 0;
-  const slot = new Map();      // cell index -> { mesh, id, x, y } for the main block of a cell
-  const recoil = new Map();    // cell index -> seconds since struck
-  let shaftBottom = -1;
-
-  function put(im, x, y, z, color, scale = 1) {
-    _p.set(x, y, z); _s.set(scale, scale, scale);
-    _m.compose(_p, _q.identity(), _s);
+  function put(im, x, y, z, scale = 1, turn = 0) {
+    _p.set(x, y, z); _s.setScalar(scale); _q.setFromAxisAngle(_z, turn);
+    _m.compose(_p, _q, _s);
     im.setMatrixAt(im.count, _m);
-    if (color) im.setColorAt(im.count, color);
     return im.count++;
   }
 
+  function placePlates() {
+    // On a phone the plates hang in the shaft, so there has to be a shaft there for them to hang in.
+    for (const p of depthPlates) {
+      const row = -p.position.y, open = (r) => state.cells[r * W + WORLD.shaftX] === M.AIR && state.seen[r * W + WORLD.shaftX];
+      p.visible = !portrait || (open(row) && open(row - 1));
+    }
+  }
+
   function rebuild() {
-    dirty = false;
-    const all = [rock, soft, dark, back, boulders, water, snow, lamps, hatch, relays, melt, ...Object.values(ore)];
-    let glowAt = null, glowD = Infinity;
-    const mid = (rowTop + rowBottom) / 2;
+    const all = [boulders, snow, lamps, hatch, finds, relays];
     for (const im of all) im.count = 0;
-    slot.clear();
+    slot.clear(); strata.glowSrc.length = 0;
     const cells = state.cells, seen = state.seen;
     const y0 = Math.max(0, rowTop), y1 = Math.min(WORLD.coreRow - 1, rowBottom);
     for (let row = y0; row <= y1; row++) {
-      const host = hostOf(row);
-      const column = lineColumn(row), deep = row >= WORLD.deepRow, cool = deep && cooled(state, row);
       for (let x = 0; x < W; x++) {
-        if (column >= 0 && x !== column) continue;            // a line is drawn as one piece; only its hatch is cells
         const i = row * W + x, mat = cells[i], X = wx(x), Y = wy(row);
-        const lit = seen[i] === 1;
-        if (!lit) {
-          // rock nobody has surveyed is dark; melt in it shows as a dull ember all the same
-          if (mat === M.MELT) _c.copy(EMBER); else _c.copy(tint[host]).multiplyScalar(0.13);
-          slot.set(i, { mesh: dark, id: put(dark, X, Y, 0, _c), x: X, y: Y });
-          continue;
-        }
-        if (mat === M.AIR || mat === M.WATER) {
-          _c.copy(tint[host]).multiplyScalar(0.34);
-          // under the line the cut shows what the rock is doing to you: blue where a relay reaches, red where none does
-          if (deep) _c.lerp(cool ? COOL : HOT, cool ? 0.4 : 0.3);
-          put(back, X, Y, -0.5, _c);
-          if (mat === M.WATER) {
-            const top = row === 0 || cells[i - W] !== M.WATER;
-            _p.set(X, Y - (top ? 0.07 : 0), 0); _s.set(1, top ? 0.86 : 1, 1);
-            _m.compose(_p, _q.identity(), _s); water.setMatrixAt(water.count++, _m);
-          }
-          continue;
-        }
-        if (mat === M.BOULDER) {
-          _c.copy(tint[host]).multiplyScalar(0.34);
-          put(back, X, Y, -0.5, _c);
-          slot.set(i, { mesh: boulders, id: put(boulders, X, Y, 0), x: X, y: Y });
-          continue;
-        }
-        if (mat === M.HATCH || mat === M.MANWAY) { slot.set(i, { mesh: hatch, id: put(hatch, X, Y, 0), x: X, y: Y }); continue; }
-        if (mat === M.MELT) {
-          const v = 0.85 + (((x * 31 + row * 57) % 11) / 11) * 0.3;
-          put(melt, X, Y, 0, _c.setScalar(v));
-          const d = Math.abs(row - mid);
-          if (d < glowD) { glowD = d; glowAt = [X, Y]; }
-          continue;
-        }
-        const def = MATERIALS[mat];
-        const isOre = ore[mat] !== undefined;
-        const body = isOre ? MATERIALS[mat === M.COAL && row < WORLD.rockRow ? M.SOIL : host] : def;
-        const im = body.family === 'soft' ? soft : rock;
-        // a little per-cell value variation so a stratum never reads as wallpaper
-        const v = 0.92 + (((x * 73 + row * 151) % 17) / 17) * 0.16;
-        _c.copy(tint[body.id]).multiplyScalar(v);
-        slot.set(i, { mesh: im, id: put(im, X, Y, 0, _c), x: X, y: Y });
-        if (isOre) put(ore[mat], X, Y, 0);
-        if (row === 0) { _p.set(X, 0, 0); _s.set(1, 0.5 + freeze * 2.2, 1); _m.compose(_p, _q.identity(), _s); snow.setMatrixAt(snow.count++, _m); }
+        if (row === 0 && mat !== M.AIR) { _p.set(X, 0, 0); _s.set(1, 0.5 + freeze * 2.2, 1); _m.compose(_p, _q.identity(), _s); snow.setMatrixAt(snow.count++, _m); }
+        if (!seen[i]) continue;
+        if (mat === M.BOULDER) slot.set(i, { id: put(boulders, X, Y, 0, 1, (i * 2.4) % 6.28), x: X, y: Y, turn: (i * 2.4) % 6.28 });
+        else if (mat === M.HATCH || mat === M.MANWAY) put(hatch, X, Y, 0);
+        else if (mat === M.CURIO) put(finds, X, Y, 0.5);
       }
     }
-    meltLit = !!glowAt;
-    if (glowAt) meltGlow.position.set(glowAt[0], glowAt[1], 1.4);
-    for (const r of state.relays) if (r.y >= y0 && r.y <= y1) put(relays, wx(r.x) - 0.26, wy(r.y) + 0.12, -0.4);
+    still = boulders.count;
+    for (const r of state.relays) if (r.y >= y0 && r.y <= y1) { put(relays, wx(r.x) - 0.26, wy(r.y) + 0.12, -0.4); strata.glowSrc.push({ x: wx(r.x) - 0.26, row: r.y + 0.38, r: 0.22, g: 1.0, b: 1.7 }); }
     // the main shaft: how far the cable hangs, and a lamp every 8 m
     shaftBottom = -1;
     for (let row = 0; row < H && cells[row * W + WORLD.shaftX] === M.AIR; row++) shaftBottom = row;
-    for (let row = 4; row <= shaftBottom; row += 8) if (row >= y0 && row <= y1) put(lamps, wx(WORLD.shaftX) + 0.38, wy(row) + 0.2, -0.42);
+    for (let row = 4; row <= shaftBottom; row += 8) if (row >= y0 && row <= y1) { put(lamps, wx(WORLD.shaftX) + 0.38, wy(row) + 0.2, -0.42); strata.glowSrc.push({ x: wx(WORLD.shaftX) + 0.38, row: row + 0.3, r: 0.85, g: 0.52, b: 0.24 }); }
     cable.visible = shaftBottom >= 0;
     if (cable.visible) { const len = shaftBottom + 1 + 3.4; cable.scale.y = len; cable.position.set(wx(WORLD.shaftX), 3.4 - len / 2, -0.25); }
-
-    for (const im of all) {
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    }
+    placePlates();
+    for (const im of all) im.instanceMatrix.needsUpdate = true;
   }
 
-  function setInstanceOffset(entry, dx, dy, dz) {
-    _p.set(entry.x + dx, entry.y + dy, dz); _s.set(1, 1, 1);
-    _m.compose(_p, _q.identity(), _s);
-    entry.mesh.setMatrixAt(entry.id, _m);
-    entry.mesh.instanceMatrix.needsUpdate = true;
-  }
+  function placeBoulder(id, x, y, turn) { _p.set(x, y, 0); _s.set(1, 1, 1); _m.compose(_p, _q.setFromAxisAngle(_z, turn), _s); boulders.setMatrixAt(id, _m); }
 
   return {
-    group,
+    group, strata,
     markDirty() { dirty = true; },
     // A phone shows the lease edge to edge, so the depth plates move onto the shaft's back wall,
     // where they turn up as the shaft is sunk past them; the notices outside the lease stay on wide screens.
-    setPortrait(portrait) {
+    setPortrait(is) {
+      portrait = is;
       for (const p of depthPlates) {
         p.position.x = portrait ? wx(WORLD.shaftX) : -(W / 2) - 0.95;
         p.position.z = portrait ? -0.2 : 0.54;          // in front of the hoist cable, behind the digger
         p.scale.setScalar(portrait ? 0.56 : 1);
       }
       for (const p of noticePlates) p.visible = !portrait;
+      placePlates();
     },
-    setWindow(top, bottom) {
-      top = Math.floor(top) - 2; bottom = Math.ceil(bottom) + 2;
-      if (top !== rowTop || bottom !== rowBottom) { rowTop = top; rowBottom = bottom; dirty = true; }
+    setWindow(from, to) {
+      top = from; bottom = to;
+      from = Math.floor(from) - 2; to = Math.ceil(to) + 2;
+      if (from !== rowTop || to !== rowBottom) { rowTop = from; rowBottom = to; rebuild(); }
     },
     // with a new core running the strip of snow along the top of the lease is grass
     setSpring(s) { snow.material.color.set('#e8eef0').lerp(_c.set('#6f9a4e'), s); },
     setFreeze(f) { if (Math.abs(f - freeze) > 0.04) { freeze = f; dirty = true; } },
-    strike(x, y) { recoil.set(y * W + x, 0); },
-    update(dt, sim, time) {
+    strike(x, y, aim) { jolt.set(wx(x), wy(y), aim.x, -aim.y); strata.uniforms.uJoltT.value = 1; },
+    flash(x, y, power) { flashLamp.x = wx(x); flashLamp.row = y + 0.5; flashLamp.power = power; },
+    // air: 0 at the surface to 1 well underground. camera: where the picture is being taken from.
+    update(dt, sim, time, camera, air, sunlight) {
+      const { rt } = sim, u = strata.uniforms;
       if (dirty) rebuild();
-      // struck blocks kick back toward the wall and settle
-      for (const [i, t] of recoil) {
-        const entry = slot.get(i);
-        const nt = t + dt;
-        if (!entry || nt > 0.18) { recoil.delete(i); if (entry) setInstanceOffset(entry, 0, 0, 0); continue; }
-        recoil.set(i, nt);
-        const k = Math.exp(-nt * 22) * FEEL.block_recoil_m;
-        setInstanceOffset(entry, Math.sin(nt * 90) * k * 0.3, Math.cos(nt * 70) * k * 0.2, -k);
-      }
-      // boulders about to fall shudder; falling ones are drawn where they are
-      let extra = 0;
-      for (const b of sim.rt.boulders) {
-        if (!b.falling) {
-          const entry = slot.get(Math.round(b.y) * W + b.x);
-          if (entry) setInstanceOffset(entry, Math.sin(time * 70) * 0.03, Math.cos(time * 55) * 0.02, 0);
-        } else if (boulders.count + extra < 80) {
-          _p.set(wx(b.x), -(b.y + 0.5), 0); _s.set(1, 1, 1);
-          _q.setFromAxisAngle(_s.set(0, 0, 1), b.y * 1.3); _s.set(1, 1, 1);
-          _m.compose(_p, _q, _s);
-          boulders.setMatrixAt(boulders.count + extra, _m);
-          extra++;
-        }
-      }
-      if (extra || boulders.userData.extra) {
-        boulders.userData.base = boulders.userData.extra ? boulders.userData.base : boulders.count;
-        boulders.count = boulders.userData.base + extra;
-        boulders.userData.extra = extra;
-        boulders.instanceMatrix.needsUpdate = true;
-      }
-      // crack decal on the block being dug
-      const { dmgIndex, dmg } = sim.rt;
+
+      // the block being worked gives way from the side the tool is on
+      const { dmgIndex, dmg } = rt;
       if (dmgIndex >= 0 && dmg > 0 && state.cells[dmgIndex] !== M.AIR) {
         const cx = dmgIndex % W, cy = (dmgIndex / W) | 0;
-        const p = Math.min(0.999, dmg / MATERIALS[state.cells[dmgIndex]].hp);
-        crack.visible = true;
-        crack.position.set(wx(cx), wy(cy), 0.512);
-        crackTex.offset.x = Math.min(2, Math.floor(p * 3)) / 3;
-        crack.material.opacity = 0.55 + p * 0.45;
-      } else crack.visible = false;
+        strata.setCarve({ i: dmgIndex, p: Math.min(1, dmg / MATERIALS[state.cells[dmgIndex]].hp), dx: Math.sign(cx - rt.cx), dy: Math.sign(cy - rt.cy) });
+      } else strata.setCarve(null);
 
-      waterMat.emissiveIntensity = 0.7 + Math.sin(time * 1.7) * 0.15;
-      seamMat.emissiveIntensity = 2.6 + Math.sin(time * 6.5) * 1.4;
-      meltMat.emissiveIntensity = 3.0 + Math.sin(time * 2.3) * 0.6;
-      meltGlow.intensity = meltLit ? 26 + Math.sin(time * 2.3) * 6 : 0;
+      // the head-lamp, a touch unsteady, thrown the way the digger is facing
+      const under = rt.py > -0.6 && rt.mode !== 'title';
+      const want = under ? 3.0 + state.lampTier * 0.5 : 0;
+      lamp.power += (want - lamp.power) * Math.min(1, dt * 5);
+      lamp.x = wx(rt.px) + rt.facing * 0.12; lamp.row = rt.py + 0.3; lamp.r = 3.6 + LAMP_RADII[state.lampTier] * 0.85;
+      const k = Math.min(1, dt * 9);
+      lamp.ax += ((rt.aim.y ? rt.aim.x : rt.facing) - lamp.ax) * k; lamp.ay += (rt.aim.y * 0.9 + 0.1 - lamp.ay) * k;
+      flashLamp.power *= Math.exp(-dt * 9); if (flashLamp.power < 0.02) flashLamp.power = 0;
+
+      u.uTime.value = time; u.uEye.value.copy(camera.position); u.uFreeze.value = freeze;
+      u.uShow.value = rt.mode === 'title' ? 1 : 0;
+      u.uDay.value = 1 - air; u.uDayColor.value.copy(sunlight.color).multiplyScalar(0.55 + sunlight.intensity * 0.55);
+      const deep = THREE.MathUtils.clamp((top - 100) / 60, 0, 1);
+      u.uAmb.value.setRGB(0.052 + deep * 0.03, 0.062 + deep * 0.004, 0.080 - deep * 0.004).multiplyScalar(1 + (1 - air) * 0.8);
+      u.uJoltT.value *= Math.exp(-dt * 24);
+      const hot = rt.striking && state.tool >= 2;
+      u.uTool.value.z += ((hot ? (state.tool >= 3 ? 1.5 : 0.35) : 0) - u.uTool.value.z) * Math.min(1, dt * 18);
+      if (rt.striking) { u.uTool.value.x = wx(rt.cx) + rt.aim.x * 0.56; u.uTool.value.y = wy(rt.cy) - rt.aim.y * 0.56; }
+      u.uToolColor.value.set(state.tool >= 4 ? '#bcd0ff' : '#ffae55');
+      strata.update(dt, { top, bottom, dirty, lamps: lampsLit });
+      dirty = false;
+
+      // boulders about to fall shudder; falling ones are drawn where they are
+      let extra = 0, moved = false;
+      for (const b of rt.boulders) {
+        if (!b.falling) {
+          const at = slot.get(Math.round(b.y) * W + b.x);
+          if (at) { placeBoulder(at.id, at.x + Math.sin(time * 70) * 0.035, at.y + Math.cos(time * 55) * 0.02, at.turn); moved = true; }
+        } else if (still + extra < 80) { placeBoulder(still + extra, wx(b.x), -(b.y + 0.5), b.y * 1.3); extra++; }
+      }
+      if (extra || moved || rocking) { boulders.count = still + extra; boulders.instanceMatrix.needsUpdate = true; }
+      rocking = extra > 0;
+
       relayMat.emissiveIntensity = 1.1 + Math.sin(time * 3.1) * 0.25;
+      finds.material.emissiveIntensity = 0.75 + Math.sin(time * 2.6) * 0.35;
       pumpPipe.visible = state.built.pump;
       tapPipe.visible = state.built.tap;
       tapPipe.material.emissiveIntensity = 0.45 + Math.sin(time * 2.2) * 0.12;

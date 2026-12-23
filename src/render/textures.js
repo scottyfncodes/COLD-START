@@ -31,38 +31,6 @@ function seeded(seed) {
   return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; };
 }
 
-// Three stages of fracture in one strip: stage n occupies the nth third.
-export function crackTexture() {
-  return canvasTexture(384, 128, (g) => {
-    for (let stage = 0; stage < 3; stage++) {
-      const rnd = seeded(11 + stage * 7);
-      g.save();
-      g.translate(stage * 128, 0);
-      g.beginPath(); g.rect(0, 0, 128, 128); g.clip();
-      g.lineCap = 'round'; g.lineJoin = 'round';
-      const arms = 3 + stage * 2;
-      for (let a = 0; a < arms; a++) {
-        let x = 64 + (rnd() - 0.5) * 16, y = 64 + (rnd() - 0.5) * 16;
-        let ang = (a / arms) * Math.PI * 2 + rnd() * 0.8;
-        const len = 5 + stage * 3;
-        g.beginPath(); g.moveTo(x, y);
-        for (let i = 0; i < len; i++) {
-          ang += (rnd() - 0.5) * 1.1;
-          x += Math.cos(ang) * 9; y += Math.sin(ang) * 9;
-          g.lineTo(x, y);
-          if (rnd() < 0.25 && stage > 0) {
-            const bx = x + Math.cos(ang + 1.2) * 10, by = y + Math.sin(ang + 1.2) * 10;
-            g.lineTo(bx, by); g.moveTo(x, y);
-          }
-        }
-        g.strokeStyle = 'rgba(8,6,5,0.9)'; g.lineWidth = 2.6 + stage * 0.7; g.stroke();
-        g.strokeStyle = 'rgba(255,240,220,0.22)'; g.lineWidth = 1; g.stroke();
-      }
-      g.restore();
-    }
-  });
-}
-
 export function softDot() {
   return canvasTexture(64, 64, (g) => {
     const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);

@@ -4,6 +4,7 @@
 import { WORLD, SAVE_VERSION, PACK_SIZES, LAMP_RADII, TOOLS, MAX_CHARGES, ECONOMY, DEEP } from './config.js';
 import { MATERIALS } from './materials.js';
 import { generate, openManway } from './worldgen.js';
+import { termsOf, validTerms } from './lots.js';
 
 const CELLS = WORLD.width * WORLD.rows;
 // Older saves are shorter. Each keeps the rows it had above the structure it ended on; the rest comes
@@ -15,11 +16,12 @@ const STORES = [...ITEMS, ...Object.values(SMELTS)];
 const BUILDS = ['furnace', 'hearth', 'pump', 'lift', 'tap', 'valve', 'core'];
 const FLAGS = ['hitRock', 'hitGranite', 'hitWater', 'anomaly', 'reportSeen', 'firstHoist', 'drained', 'filed', 'hitSill', 'valve', 'report2Seen', 'core', 'report3Seen', 'started', 'report4Seen'];
 
-export function newState(seed = (Math.random() * 0x7fffffff) | 0) {
+export function newState(seed = (Math.random() * 0x7fffffff) | 0, terms = 'standard') {
   return {
     v: SAVE_VERSION,
     seed,
-    cells: generate(seed),
+    terms,             // what the lease was signed on: see lots.js
+    cells: generate(seed, terms),
     seen: new Uint8Array(CELLS).fill(1, 0, WORLD.width * 3),   // the top three metres were surveyed from above
     player: { x: WORLD.shaftX, y: -1 },
     tool: 0,
@@ -45,13 +47,14 @@ export function newState(seed = (Math.random() * 0x7fffffff) | 0) {
     told: {},          // story beats already delivered
     curios: [],        // indices of curios found
     log: [],           // radio and discovery log, newest last
-    stats: { blocks: 0, hoists: 0, incidents: 0, ore: 0, closeCalls: 0, overheats: 0, melts: 0 },
+    stats: { blocks: 0, hoists: 0, incidents: 0, ore: 0, closeCalls: 0, overheats: 0, melts: 0, veins: 0, run: 0, overtime: 0, plunge: 0 },
   };
 }
 
 export const packCount = (s) => s.pack.coal + s.pack.iron + s.pack.copper + s.pack.tungsten + s.pack.nickel;
 export const packCap = (s) => PACK_SIZES[s.packTier];
-export const lampRadius = (s) => LAMP_RADII[s.lampTier];
+export const lampRadius = (s) => LAMP_RADII[s.lampTier] * (termsOf(s).lamp || 1);
+export const royaltyOn = (s, item) => Math.round(ECONOMY.royalty[item] * (termsOf(s).royalty || 1));
 export const smeltTime = (s) => ECONOMY.smelt_s * (s.built.hearth ? ECONOMY.hearth_factor : 1);
 
 function toBase64(bytes) {
@@ -83,7 +86,7 @@ export function deserialize(text) {
   try { raw = JSON.parse(text); } catch { return null; }
   if (!raw || typeof raw !== 'object' || raw.v !== SAVE_VERSION) return null;
   try {
-    const s = newState(int(raw.seed, 0, 0x7fffffff));
+    const s = newState(int(raw.seed, 0, 0x7fffffff), validTerms(raw.terms));      // a lease from before there were terms is a standard one
     s.cells = fromBase64(String(raw.cells), s.cells);
     for (let i = 0; i < CELLS; i++) if (s.cells[i] >= MATERIALS.length) return null;
     s.seen = fromBase64(String(raw.seen), new Uint8Array(CELLS));

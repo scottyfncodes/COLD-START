@@ -371,6 +371,28 @@ test('pausing straight after a strike holds the whole picture still, and the not
   await context.close();
 });
 
+test('a new lease is one of three lots, on terms the dig then keeps', async () => {
+  const { context, page, errors } = await open(PHONE, { touch: true });
+  await ready(page);
+  await page.evaluate(() => window.__game.debug.scene('dig'));
+  await page.click('#btn-menu'); await page.click('#btn-quit');
+  await page.click('#btn-new');
+  assert.equal(await page.locator('#lots .lot').count(), 3);
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('#lots button')].every((b) => { const r = b.getBoundingClientRect(); return r.height >= 44 && r.left >= 0 && r.right <= innerWidth; })));
+  // thinking better of it costs nothing
+  await page.click('#btn-lots-back');
+  assert.equal(await page.isVisible('#lots'), false);
+  assert.match(await page.textContent('#btn-start'), /22 m/);
+  await page.click('#btn-new');
+  const pick = page.locator('#lots .lot').nth(1), terms = await pick.getAttribute('data-terms');
+  await pick.click();
+  await page.waitForFunction(() => window.__game.state === 'playing' && window.__game.depth === 0, null, { timeout: 10000 });
+  await page.click('#btn-menu'); await page.click('#btn-quit');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cold-start.save.v1')).terms), terms);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('everything on the page sits inside the main landmark', async () => {
   const { context, page } = await open(PHONE, { touch: true });
   await ready(page);
