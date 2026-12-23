@@ -72,6 +72,12 @@ export function play(seed, { maxSeconds = 3 * 3600, until = 'tap', from = null }
       bought = false;
       for (const id of NEEDED) if (buy(state, id)) { bought = true; mark(id); }
       const waiting = NEEDED.some((id) => { const it = CATALOGUE.find((c) => c.id === id); return it.visible(state) && !it.owned(state); });
+      // short of steel or copper with money to spare: the Bureau sells it back
+      const wants = NEEDED.map((id) => CATALOGUE.find((c) => c.id === id)).find((it) => it.visible(state) && !it.owned(state));
+      if (wants) for (const [bar, stock] of [['steel', 'steelStock'], ['copperBar', 'copperStock']]) {
+        if ((wants.cost[bar] || 0) > state.stores[bar] && state.funding > (wants.cost.funding || 0) + 230 && buy(state, stock)) bought = true;
+      }
+      if (state.stores.coal + state.furnace.fuel === 0 && (state.stores.iron || state.stores.copper || state.stores.tungsten || state.stores.nickel) && buy(state, 'coalStock')) bought = true;
       if (state.tool >= 3) while (buy(state, 'relay')) bought = true;      // never go under the line without them
       if (!waiting) for (const id of NICE) if (buy(state, id)) { bought = true; mark(id); }
     }

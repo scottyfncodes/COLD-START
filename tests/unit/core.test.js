@@ -226,7 +226,7 @@ test('the core is found, replaced and started cold, in that order', () => {
 
   const core = CATALOGUE.find((c) => c.id === 'core');
   assert.equal(canBuy(s, core), false);
-  Object.assign(s.stores, { nickelBar: 12, steel: 16, tungstenBar: 4 }); s.funding = 3000;
+  Object.assign(s.stores, { nickelBar: 12, steel: 14, tungstenBar: 4 }); s.funding = 3000;
   assert.equal(buy(s, 'core'), true);
   assert.deepEqual([s.stores.nickelBar, s.funding, s.built.core], [0, 0, true]);
   assert.match(objective(s).title, /Start the core/);

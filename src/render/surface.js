@@ -11,34 +11,79 @@ const SUN_DIR = new THREE.Vector3(0.55, 0.2, -0.8).normalize();
 const lerpColor = (a, b, t, out) => out.copy(a).lerp(b, t);
 
 const C = {
-  groundWarm: new THREE.Color('#7c8064'), groundCold: new THREE.Color('#dde6ea'),
-  leafWarm: new THREE.Color('#5d7046'), leafDead: new THREE.Color('#6b5a42'),
-  fogWarm: new THREE.Color('#aab6c4'), fogCold: new THREE.Color('#77808c'),
-  sunWarm: new THREE.Color('#ffe9cf'), sunCold: new THREE.Color('#b9c6d6'),
+  groundWarm: new THREE.Color('#878a92'), groundCold: new THREE.Color('#dfe8f0'),
+  leafWarm: new THREE.Color('#3f5a4c'), leafDead: new THREE.Color('#6b5a42'),
+  fogWarm: new THREE.Color('#b59a96'), fogCold: new THREE.Color('#7d8ea2'),
+  sunWarm: new THREE.Color('#ffd3a0'), sunCold: new THREE.Color('#b9c6d6'),
   // with a new core running: what the place looks like when a planet is warm
-  groundSpring: new THREE.Color('#6f9a4e'), leafSpring: new THREE.Color('#5fa040'), fogSpring: new THREE.Color('#bcd3e6'),
+  groundSpring: new THREE.Color('#6f9a4e'), leafSpring: new THREE.Color('#5fa040'), fogSpring: new THREE.Color('#e3d2c0'),
   thaw: new THREE.Color('#6f7a52'),
+};
+// The sky, from overhead to the horizon: a dusk that has been going on for some time; the same with the
+// heat gone out of it; and a morning.
+const SKY = {
+  warm: ['#16263f', '#56688c', '#f0a878'], cold: ['#070d1a', '#22364f', '#8aa3b8'], spring: ['#2f6fb4', '#86bce6', '#ffe2b4'],
 };
 
 function box(w, h, d, color, opts = {}) {
   return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...opts }));
 }
 
-function skyDome(tex) {
+// Painted, not photographed: the gradient, the sun low over the water, two ranges of mountains standing in
+// the haze, a few stars, and an aurora once it is cold enough to have one.
+function skyDome() {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { map: { value: tex }, uDesat: { value: 0 }, uDim: { value: 1 }, uRot: { value: 0.416 } },
+    uniforms: {
+      uHigh: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uLow: { value: new THREE.Color() },
+      uSunColor: { value: new THREE.Color() }, uSunAt: { value: new THREE.Vector3(0, 0, -1) }, uSunPower: { value: 1 },
+      uAurora: { value: 0 }, uStars: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 },
+    },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform sampler2D map; uniform float uDesat, uDim, uRot; varying vec3 vDir;
+      uniform vec3 uHigh, uMid, uLow, uSunColor, uSunAt; uniform float uSunPower, uAurora, uStars, uTime, uSnow; varying vec3 vDir;
+      float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
+      float n1(float x){ float i = floor(x), f = fract(x); return mix(h1(i), h1(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+      float ridge(float a, float s){ float v = 0.0, w = 0.5; a = a * s + s; for (int i = 0; i < 5; i++) { v += w * (1.0 - abs(2.0 * n1(a) - 1.0)); a = a * 2.13 + 7.3; w *= 0.5; } return v; }
       void main(){
         vec3 d = normalize(vDir);
-        vec2 uv = vec2(atan(d.z, d.x) / 6.2831853 + 0.5 + uRot, asin(clamp(d.y, -1.0, 1.0)) / 3.14159265 + 0.5);
-        vec3 c = texture2D(map, uv).rgb;
-        float l = dot(c, vec3(0.299, 0.587, 0.114));
-        c = mix(c, vec3(l) * vec3(0.82, 0.88, 0.97), uDesat) * uDim;
-        // pull the top of the sky down toward the horizon haze so it never reads as a summer blue
-        c = mix(c, vec3(l) * vec3(0.9, 0.94, 1.0) * uDim, 0.35 * smoothstep(0.05, 0.6, d.y));
+        float e = d.y, az = atan(d.x, -d.z);
+        vec3 c = mix(uLow, uMid, smoothstep(0.0, 0.17, e));
+        c = mix(c, uHigh, smoothstep(0.12, 0.52, e));
+        float s = max(dot(d, uSunAt), 0.0);
+        // the glow lies along the horizon, as it does through that much air
+        float along = exp(-pow((az - atan(uSunAt.x, -uSunAt.z)) * 2.6, 2.0)) * exp(-abs(e - uSunAt.y) * 11.0);
+        c += uSunColor * uSunPower * (along * 0.55 + pow(s, 420.0) * 0.8 + smoothstep(0.99955, 0.99975, s) * 3.0);
+        // stars, overhead first
+        if (e > 0.14) {
+          vec2 g = vec2(az * 60.0, e * 60.0), id = floor(g);
+          float r = h1(id.x + id.y * 157.0);
+          c += vec3(0.8, 0.9, 1.0) * uStars * step(0.955, r) * smoothstep(0.12, 0.0, length(fract(g) - 0.5)) * smoothstep(0.14, 0.5, e) * (0.6 + 0.4 * sin(uTime * 1.5 + r * 900.0));
+        }
+        // curtains of it, hanging and folding
+        if (uAurora > 0.01) {
+          float fold = az * 5.0 + sin(az * 9.0 + uTime * 0.16) * 0.7 + sin(uTime * 0.07) * 0.8;
+          float foot = 0.20 + 0.05 * sin(fold) + 0.03 * sin(az * 17.0 - uTime * 0.2);
+          float up = (e - foot) / 0.30;
+          float rays = 0.55 + 0.45 * n1(az * 70.0 + sin(fold) * 6.0 + uTime * 0.5);
+          float curtain = smoothstep(0.0, 0.06, up) * exp(-up * 3.4) * rays * (0.5 + 0.5 * n1(az * 5.0 - uTime * 0.05));
+          c += mix(vec3(0.10, 0.95, 0.55), vec3(0.45, 0.20, 0.95), smoothstep(0.05, 0.7, up)) * curtain * uAurora;
+        }
+        // the ranges, far then near: snow on the side the light is on
+        if (e < 0.102) for (int k = 0; k < 2; k++) {
+          float near = float(k), sc = mix(5.0, 8.0, near), hi = mix(0.100, 0.052, near);
+          float top = ridge(az + near * 3.1, sc) * hi - mix(0.012, 0.008, near);
+          float cover = smoothstep(-0.0012, 0.0012, top - e);
+          if (cover <= 0.0) continue;
+          float slope = ridge(az + near * 3.1 + 0.006, sc) - ridge(az + near * 3.1 - 0.006, sc);
+          float down = clamp((top - e) / hi, 0.0, 1.0);
+          float lit = smoothstep(-0.10, 0.12, slope * sign(uSunAt.x - d.x + 0.001) * -1.0 + (n1(az * 160.0 + e * 420.0) - 0.5) * 0.12);
+          float snow = smoothstep(0.55 + uSnow * 0.5, 0.15, down + (n1(az * 90.0 - e * 300.0) - 0.5) * 0.3);
+          vec3 rock = mix(uMid * 0.55, uHigh * 0.9, near * 0.6);
+          vec3 face = mix(rock, mix(uMid * 0.9, uLow * 1.05 + uSunColor * 0.12, lit), snow * 0.85);
+          face = mix(face, uLow, mix(0.45, 0.16, near) + 0.45 * smoothstep(0.03, 0.0, e));
+          c = mix(c, face, cover);
+        }
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -89,29 +134,51 @@ function seaMaterial(assets, fog) {
   });
 }
 
-function tree(scale) {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 1.4, 6), new THREE.MeshStandardMaterial({ color: '#4a3a2c', roughness: 1 }));
-  trunk.position.y = 0.7;
-  g.add(trunk);
-  const leaves = [], caps = [];
-  for (let i = 0; i < 3; i++) {
-    const r = 0.85 - i * 0.22, y = 1.1 + i * 0.62;
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, 1.05, 7), new THREE.MeshStandardMaterial({ color: '#5d7046', roughness: 1, flatShading: true }));
-    cone.position.y = y;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.78, 0.5, 7), new THREE.MeshStandardMaterial({ color: '#e9eff2', roughness: 0.9, flatShading: true }));
-    cap.position.y = y + 0.3;
-    g.add(cone, cap); leaves.push(cone); caps.push(cap);
+// Every tree in the picture in three draws: boughs, the snow on them, and wood. at: [x, z, scale]
+function forest(at) {
+  const TIERS = 5, BOUGHS = 4;
+  const bough = new THREE.ConeGeometry(1, 1, 8), wood = new THREE.CylinderGeometry(0.6, 1, 1, 5);
+  const mat = (color, roughness = 1) => new THREE.MeshStandardMaterial({ color, roughness, flatShading: true });
+  const leaves = new THREE.InstancedMesh(bough, mat('#ffffff'), at.length * TIERS);
+  const caps = new THREE.InstancedMesh(bough, mat('#e9eff5', 0.9), at.length * TIERS);
+  const trunks = new THREE.InstancedMesh(wood, mat('#3a2f28'), at.length * (1 + BOUGHS));
+  const o = new THREE.Object3D(), c = new THREE.Color();
+  const turn = (i, k) => Math.sin(i * 12.9 + k * 4.1);
+  const put = (mesh, n, i, k, y, r, h, tilt = 0) => {
+    const [x, z, s] = at[i];
+    o.position.set(x + tilt * s * 0.25, y * s, z); o.rotation.set(turn(i, k) * 0.05, i * 1.7 + k * 0.8, tilt * 1.1); o.scale.set(r * s, h * s, r * s);
+    o.updateMatrix(); mesh.setMatrixAt(n, o.matrix);
+  };
+  const group = new THREE.Group(); group.add(leaves, caps, trunks);
+  for (const m of [leaves, caps, trunks]) m.frustumCulled = false;
+  for (let i = 0; i < at.length; i++) {
+    put(trunks, i * (1 + BOUGHS), i, 0, 1.3, 0.1, 2.6);
+    for (let k = 0; k < BOUGHS; k++) put(trunks, i * (1 + BOUGHS) + 1 + k, i, k, 1.1 + k * 0.42, 0.03, 0.75, k % 2 ? -1 : 1);
   }
-  const branches = [];
-  for (let i = 0; i < 4; i++) {
-    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.04, 0.7, 4), trunk.material);
-    b.position.y = 1.1 + i * 0.4; b.rotation.z = (i % 2 ? 1 : -1) * 1.1; b.position.x = (i % 2 ? -1 : 1) * 0.25;
-    g.add(b); branches.push(b);
-  }
-  g.scale.setScalar(scale);
-  g.userData = { leaves, caps, branches };
-  return g;
+  let was = '';
+  return {
+    group,
+    // freeze takes the needles, then the snow has less to sit on
+    update(freeze, spring, haze) {
+      const sig = `${freeze.toFixed(2)}:${spring.toFixed(2)}`;
+      if (sig === was) return;
+      was = sig;
+      const bare = Math.max(0, Math.min(1, (freeze - 0.25) / 0.5)), snow = (0.3 + 0.7 * Math.min(1, freeze * 1.6)) * (1 - bare * 0.7) * (1 - spring);
+      for (let i = 0; i < at.length; i++) {
+        const far = Math.min(0.72, Math.max(0, (-at[i][1] - 13) / 34));
+        for (let k = 0; k < TIERS; k++) {
+          const n = i * TIERS + k, r = (0.98 - k * 0.18) * (1 + turn(i, k) * 0.08), y = 0.95 + k * 0.5;
+          put(leaves, n, i, k, y, r * (1 - bare * 0.86) + 0.001, 1.0);
+          put(caps, n, i, k, y + 0.17, Math.max(0.001, r * 0.80 * (1 - bare * 0.86) * Math.min(1, snow * 1.5)), Math.max(0.001, 0.78 * Math.min(1, snow * 1.6)));
+          c.copy(C.leafWarm).lerp(C.leafDead, Math.min(1, freeze * 2.2)).lerp(C.leafSpring, spring).multiplyScalar(0.85 + 0.25 * turn(i, 9)).lerp(haze, far);
+          leaves.setColorAt(n, c);
+          caps.setColorAt(n, c.set('#ffffff').lerp(haze, far * 0.8));
+        }
+        c.set('#ffffff').lerp(haze, far * 0.5);
+      }
+      for (const m of [leaves, caps]) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
+    },
+  };
 }
 
 export function createSurface(scene, assets, fx, rig) {
@@ -119,13 +186,13 @@ export function createSurface(scene, assets, fx, rig) {
   scene.add(group);
   scene.fog = new THREE.Fog('#aab6c4', 70, 520);
 
-  const dome = skyDome(assets.sky);
+  const dome = skyDome();
   scene.add(dome);
 
-  const sun = new THREE.DirectionalLight('#ffe9cf', 2.2);
+  const sun = new THREE.DirectionalLight('#ffd3a0', 2.2);
   sun.position.copy(SUN_DIR).multiplyScalar(100);
   scene.add(sun);
-  const hemi = new THREE.HemisphereLight('#b7c7dc', '#4c4438', 1.2);
+  const hemi = new THREE.HemisphereLight('#8fa6d0', '#6a5a5c', 1.2);
   scene.add(hemi);
 
   // Ground: behind the cut, and the two shoulders either side of the lease.
@@ -164,38 +231,15 @@ export function createSurface(scene, assets, fx, rig) {
   shore.rotation.x = -Math.PI / 2 + 0.2; shore.position.set(0, -0.3, -41.9);
   group.add(shore);
 
-  // The far island: the generated terrain, snowed in as the freeze advances.
-  const islandUniform = { value: 0 };
-  let island = null;
-  const islandTrees = [];
-  if (assets.terrain) {
-    island = assets.terrain;
-    island.traverse((o) => {
-      if (!o.isMesh) return;
-      if (o.name === 'water') { o.visible = false; return; }
-      o.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
-      o.material.onBeforeCompile = (shader) => {
-        shader.uniforms.uSnow = islandUniform;
-        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow;')
-          .replace('#include <color_fragment>', `#include <color_fragment>
-            float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-            diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(lum) * vec3(0.9, 0.85, 0.7), 0.55 + uSnow * 0.3), vec3(0.86, 0.9, 0.93), uSnow);`);
-      };
-    });
-    island.position.set(-150, -1.5, -420); island.scale.set(0.75, 1.35, 0.5);
-    group.add(island);
-    if (assets.scatter) {
-      const picks = assets.scatter.vegetation.filter((_, i) => i % Math.max(1, Math.floor(assets.scatter.vegetation.length / 220)) === 0).slice(0, 220);
-      const cones = new THREE.InstancedMesh(new THREE.ConeGeometry(3.2, 11, 5), new THREE.MeshStandardMaterial({ color: '#4d5a40', roughness: 1, flatShading: true }), picks.length);
-      const m = new THREE.Matrix4();
-      picks.forEach((v, i) => { m.makeTranslation(v.position[0], v.position[1] + 4.5, v.position[2]); cones.setMatrixAt(i, m); });
-      island.add(cones); islandTrees.push(cones);
-    }
-  }
-
-  // Trees near the camp.
-  const trees = [[-9.5, -7, 1.5], [-7.2, -10, 1.9], [-12, -12, 2.2], [8.6, -8, 1.7], [11, -11, 2.1], [6.4, -12.5, 1.6], [-4.5, -13, 1.8], [13.5, -6.5, 1.4], [-15, -5.5, 1.5], [2.4, -14, 2.0]]
-    .map(([x, z, s]) => { const t = tree(s); t.position.set(x, 0, z); t.rotation.y = x * 1.7; group.add(t); return t; });
+  // Trees: a few round the camp, and the rest of the wood behind them going off into the haze.
+  const wood = forest([[-9.5, -7, 1.35], [-7.0, -9, 1.5], [-12, -12, 1.8], [8.4, -8, 1.45], [11, -11, 1.8], [-4.6, -12, 1.25], [13.5, -6.5, 1.3], [-15, -5.5, 1.4], [6.6, -13, 1.2],
+    ...Array.from({ length: 58 }, (_, i) => {
+      const r = (n) => { const v = Math.sin((i + 1) * n) * 43758.5; return v - Math.floor(v); };
+      const z = -17 - r(12.98) * 21, x = (r(78.2) - 0.5) * (50 - z * 1.6);
+      // a gap in it, where the sun goes down
+      return [x, z, (0.95 + r(37.7) * 0.75) * (Math.abs(x + z * 0.05) < 4.5 ? 0.45 : 1)];
+    })]);
+  group.add(wood.group);
 
   // ---- The camp ----
   const steel = { color: '#3d454d', roughness: 0.55, metalness: 0.6 };
@@ -267,6 +311,22 @@ export function createSurface(scene, assets, fx, rig) {
   board.position.set(3.35, 0, -3.1); board.rotation.y = -0.1;
   group.add(board);
 
+  // Festoon: bulbs on a wire from the office to the headframe to the board. The Bureau calls it morale.
+  const bulbs = [];
+  const swag = (a, b, n, sag) => { for (let i = 0; i <= n; i++) { const t = i / n; bulbs.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(Math.PI * t) * sag, a[2] + (b[2] - a[2]) * t]); } };
+  swag([-5.0, 2.35, -3.4], [-0.75, 3.6, -0.9], 7, 0.55); swag([0.75, 3.6, -2.1], [7.6, 3.3, -5.8], 9, 0.3);
+  const bulbGeo = new THREE.BufferGeometry(); bulbGeo.setAttribute('position', new THREE.Float32BufferAttribute(bulbs.flat(), 3));
+  const lampGlow = (size, opacity) => new THREE.PointsMaterial({ map: softDot(), color: size > 1 ? '#ff8226' : '#ffc27a', size, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  group.add(new THREE.Points(bulbGeo, lampGlow(0.34, 1)), new THREE.Points(bulbGeo, lampGlow(1.7, 0.55)));
+  const wire = (from, to) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(bulbs.slice(from, to).flat(), 3)); group.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: '#1a1512' }))); };
+  wire(0, 8); wire(8, 18);
+  // and what the light does to the snow
+  const pools = [];
+  for (const [x, z, w, d, k] of [[-4.0, -2.4, 6.4, 3.6, 0.5], [0, -0.9, 5.2, 2.6, 0.42], [3.3, -1.9, 5.4, 3.0, 0.34]]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: softDot(), color: '#ff9a48', transparent: true, opacity: k, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    m.rotation.x = -Math.PI / 2; m.position.set(x, 0.03, z); group.add(m); pools.push([m, k]);
+  }
+
   // Props.
   for (const [x, z, s, c] of [[-1.3, -3.2, 0.5, '#8a6a44'], [-0.75, -3.5, 0.38, '#7a5c3a'], [5.9, -2.2, 0.45, '#8a6a44']]) {
     const crate = box(s, s, s, c); crate.position.set(x, s / 2, z); crate.rotation.y = x; group.add(crate);
@@ -327,25 +387,14 @@ export function createSurface(scene, assets, fx, rig) {
   };
   const snowLayers = [snowLayer(900, 0.24, 6, -24), snowLayer(260, 0.34, 27, 12)];
 
-  // The low sun the snow crosses: a pale disc and its haze, just above the sea.
-  const sunTex = dot;
-  const sunDisc = (size, opacity) => {
-    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, color: '#fff1dc', transparent: true, opacity, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
-    m.position.set(-62, 10, -400); m.scale.setScalar(size); m.renderOrder = -1;
-    group.add(m); return m;
-  };
-  const sunHaze = sunDisc(150, 0.42), sunCore = sunDisc(40, 1);
-
-  const tmp = new THREE.Color();
+  const tmp = new THREE.Color(), sky = dome.material.uniforms;
+  const skyColor = (i, freeze, spring, out) => out.set(SKY.warm[i]).lerp(tmp.set(SKY.cold[i]), freeze).lerp(tmp.set(SKY.spring[i]), spring);
   let smokeT = 0, wheelSpin = 0;
 
   return {
     group, sun, hemi, sunDir: SUN_DIR,
     // keep the disc clear of the title block, which sits left on a phone and a desktop alike
-    placeSun(portrait) {
-      for (const m of [sunCore, sunHaze]) m.position.set(portrait ? 88 : -62, portrait ? 1 : 10, -400);
-      sunHaze.scale.setScalar(portrait ? 80 : 150);
-    },
+    placeSun(portrait) { sky.uSunAt.value.set(portrait ? 0.075 : -0.16, portrait ? 0.052 : 0.05, -1).normalize(); },
     // freeze 0..1, state for what is built, depth01: 0 at the surface, 1 well underground,
     // spring 0..1: how far a new core has brought the planet past where the dig found it
     update(dt, time, freeze, state, sim, depth01, spring = 0) {
@@ -357,37 +406,27 @@ export function createSurface(scene, assets, fx, rig) {
       lerpColor(C.fogWarm, C.fogCold, freeze, scene.fog.color);
       scene.fog.color.lerp(C.fogSpring, spring);
       scene.fog.color.lerp(tmp.set('#05070a'), depth01);
-      dome.material.uniforms.uDesat.value = 0.45 + freeze * 0.5 - spring * 0.4;
-      dome.material.uniforms.uDim.value = 1.0 - freeze * 0.42 + spring * 0.1;
       lerpColor(C.sunWarm, C.sunCold, freeze, sun.color);
       sun.intensity = (2.3 - freeze * 1.3 + spring * 0.5) * (1 - depth01);
       hemi.intensity = (1.25 - freeze * 0.45) * (1 - depth01 * 0.86);
       if (!visible) return;
-      sunCore.material.color.copy(sun.color); sunHaze.material.color.copy(sun.color);
-      sunCore.material.opacity = 1 - freeze * 0.55; sunHaze.material.opacity = 0.42 - freeze * 0.25;
+      skyColor(0, freeze, spring, sky.uHigh.value); skyColor(1, freeze, spring, sky.uMid.value); skyColor(2, freeze, spring, sky.uLow.value);
+      sky.uSunColor.value.copy(sun.color); sky.uSunPower.value = 1 - freeze * 0.72;
+      sky.uTime.value = time; sky.uSnow.value = Math.min(1, freeze * 1.3) * (1 - spring);
+      sky.uStars.value = (0.35 + freeze * 0.65) * (1 - spring); sky.uAurora.value = Math.max(0, freeze - 0.35) * 1.1 * (1 - spring);
 
       // ground, trees, snow cover
       const warmth = built.tap ? Math.min(1, (state.clock - (state.tapClock ?? state.clock)) / 12) : 0;
       lerpColor(C.groundWarm, C.groundCold, Math.min(1, freeze * 1.15), groundMat.color);
       groundMat.color.lerp(C.groundSpring, spring);
       thaw.material.opacity = warmth * 0.95;
-      thaw.scale.setScalar(0.01 + warmth * 7.5);
-      for (const t of trees) {
-        const { leaves, caps } = t.userData;
-        const bare = Math.max(0, Math.min(1, (freeze - 0.25) / 0.5));
-        for (let i = 0; i < leaves.length; i++) {
-          lerpColor(C.leafWarm, C.leafDead, Math.min(1, freeze * 2.2), leaves[i].material.color);
-          leaves[i].material.color.lerp(C.leafSpring, spring);
-          leaves[i].scale.setScalar(1 - bare * 0.82); leaves[i].visible = bare < 0.98;
-          caps[i].scale.setScalar(Math.max(0.001, Math.min(1, freeze * 1.6) * (1 - bare * 0.7)));
-        }
-      }
+      thaw.scale.set(0.01 + warmth * 7.5, 0.01 + warmth * 4.5, 1);
+      wood.update(freeze, spring, scene.fog.color);
       roofSnow.scale.y = 0.2 + freeze * 2.4 * (1 - warmth); roofSnow.visible = warmth < 0.95;
       boardSnow.scale.y = 0.3 + freeze * 2.0; boardSnow.visible = spring < 0.3;
       const boardMap = state.flags.started ? boardDoneTex : boardTex;
       if (panel.material.map !== boardMap) { panel.material.map = boardMap; panel.material.needsUpdate = true; }
-      islandUniform.value = Math.min(1, freeze * 1.3);
-      for (const cones of islandTrees) lerpColor(tmp.set('#4d5a40'), C.groundCold, Math.min(1, freeze * 1.2), cones.material.color);
+      for (const [m, k] of pools) m.material.opacity = k * (1 - spring * 0.8);
 
       // sea
       seaMat.uniforms.uTime.value = time * (1 - freeze * 0.8);
@@ -416,10 +455,10 @@ export function createSurface(scene, assets, fx, rig) {
       furnace.visible = built.furnace; pump.visible = built.pump; hopper.visible = built.lift; tap.visible = built.tap;
       const firing = built.furnace && state.furnace.job;
       mouthMat.emissiveIntensity = firing ? 2.0 + Math.sin(time * 9) * 0.5 : 0.25;
-      // up here the two shared lights are the furnace mouth and the heat tap
+      // up here the two shared lights are the furnace mouth and the lamps, with the heat tap's on top of theirs
       if (visible) {
         aim(rig[0], '#ff7a2a', 7, 1.6, furnaceGlowAt.x, furnaceGlowAt.y, furnaceGlowAt.z, firing ? 5 + Math.sin(time * 9) * 1.2 : 0);
-        aim(rig[1], '#ff9a4a', 12, 1.4, -4, 1.4, -2.6, warmth * 9);
+        aim(rig[1], '#ffa75a', 13, 1.3, -1.2 - warmth * 1.8, 2.9, 0.9, (13 + warmth * 6) * (1 - spring * 0.6));
       }
       smokeT -= dt;
       if (smokeT <= 0) {

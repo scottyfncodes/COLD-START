@@ -8,7 +8,9 @@ import { globalTemp, stageName, formatTemp, trend } from '../game/climate.js';
 import { cooled } from '../game/deep.js';
 import { visibleItems, canBuy, missing, RESOURCE_NAMES } from '../game/economy.js';
 import { objective, refusal } from '../game/story.js';
-import { WORLD, START } from '../game/config.js';
+import { WORLD, START, FLOW } from '../game/config.js';
+import { TERMS } from '../game/lots.js';
+import { drawCore } from './coresample.js';
 import { currentOrder, canFill } from '../game/orders.js';
 import { COMMENDATIONS, earnedCount, grade, allowance } from '../game/career.js';
 
@@ -65,12 +67,12 @@ export function createUi({ sim, view, settings, career, actions }) {
     'objective', 'objective-title', 'objective-detail', 'radio', 'radio-from', 'radio-text', 'hint', 'btn-menu',
     'btn-charge', 'charge-count', 'btn-relay', 'relay-count', 'heat', 'heat-fill', 'heat-label', 'scorch', 'whiteout', 'title-status', 'title-mean', 'title-arrow', 'title-core', 'report-eyebrow', 'report-title', 'report-memo', 'report-next', 'btn-hoist', 'hoist-label', 'camp', 'tab-catalogue', 'tab-log', 'tab-record', 'stores',
     'catalogue', 'log', 'record', 'title-record', 'btn-descend', 'incident', 'incident-cause', 'incident-lost', 'report', 'report-stats',
-    'btn-report-close', 'menu', 'btn-sound', 'btn-music', 'btn-quit', 'btn-resume', 'btn-export', 'btn-import', 'import-file']) dom[id] = $(id);
+    'btn-report-close', 'menu', 'btn-sound', 'btn-music', 'btn-quit', 'btn-resume', 'btn-export', 'btn-import', 'import-file', 'rail-core', 'rail-mark', 'run', 'run-count', 'run-word', 'run-left', 'floats', 'lots', 'lots-list', 'lots-note', 'btn-lots-back']) dom[id] = $(id);
   const hoistGlyph = dom['btn-hoist'].querySelector('.glyph');
   const actionsBox = dom['btn-hoist'].parentElement;
 
   let shownFunding = state.funding, packSig = '', objSig = '', campSig = '', storesSig = '', logSig = '', recordSig = '';
-  let tab = 'catalogue', menuOpen = false, confirmNew = 0, introHint = false;
+  let tab = 'catalogue', menuOpen = false, introHint = false, objOpen = 0, railSig = '';
   const radio = { queue: [], t: 0 };
   let hintT = 0, warnT = 0, titleT = 0, deepHint = false;
 
@@ -239,8 +241,8 @@ export function createUi({ sim, view, settings, career, actions }) {
     for (const key of ['eyebrow', 'title', 'memo', 'next']) setText(dom[`report-${key}`], text[key]);
     setText(dom['btn-report-close'], text.close || 'Return to the dig');
     const done = rt.revealKey === 'start';
-    const rows = [['Depth', `${state.maxDepth} m`], ['Time on site', clock(state.clock)], ['Blocks dug', state.stats.blocks],
-      ['Ore raised', state.stats.ore], ['Incidents', state.stats.incidents], ['Global mean', formatTemp(globalTemp(state))]];
+    const rows = [['Depth', `${state.maxDepth} m`], ['Time on site', clock(state.clock)], ['Best run', state.stats.run],
+      ['Veins cleared', state.stats.veins], ['Incidents', state.stats.incidents], ['Global mean', formatTemp(globalTemp(state))]];
     dom['report-stats'].textContent = '';
     for (const [k, v] of rows) {
       const d = el('div'); d.append(el('dt', null, k), el('dd', k !== 'Global mean' ? null : done ? 'ok' : 'cold', String(v)));
@@ -259,6 +261,8 @@ export function createUi({ sim, view, settings, career, actions }) {
   function openMenu(on) {
     if (rt.mode === 'title' && on) return;
     menuOpen = on; show(dom.menu, on); actions.pause(on);
+    // what is in the air stays in the air
+    for (const n of document.querySelectorAll('.fly, #floats span')) for (const m of n.getAnimations()) { if (on) m.pause(); else m.play(); }
     if (on) { syncMenu(); dom['btn-resume'].focus({ preventScroll: true }); }
   }
   dom['btn-menu'].addEventListener('click', () => { actions.sound('ui'); openMenu(true); });
@@ -278,32 +282,56 @@ export function createUi({ sim, view, settings, career, actions }) {
   });
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Escape') return;
+    if (!dom.lots.hidden) { closeLots(); return; }
     if (rt.mode === 'camp' && !menuOpen) actions.descend(); else openMenu(!menuOpen);
   });
 
   // ---- title ----
   dom['btn-start'].addEventListener('click', () => actions.start());
+  // the next lease: three real holes, drawn as the cores somebody has already pulled out of them
   dom['btn-new'].addEventListener('click', () => {
-    if (performance.now() - confirmNew < 4000) { confirmNew = 0; actions.newDig(); return; }
-    confirmNew = performance.now();
-    setText(dom['btn-new'], state.built.tap ? 'Press again to hand back this lease' : `Press again to abandon ${state.maxDepth} m of work`);
+    actions.sound('ui');
+    setText(dom['lots-note'], state.built.tap ? 'Signing for one hands back the lease you have.' : `Signing for one abandons the lease you have, and ${state.maxDepth} m of work.`);
+    dom['lots-list'].textContent = '';
+    for (const lot of actions.offers()) {
+      const t = TERMS[lot.terms], card = el('button', 'lot'), core = document.createElement('canvas'), words = el('span');
+      card.type = 'button'; card.dataset.terms = lot.terms;
+      drawCore(core, lot.cells, WORLD.granite[0]);              // as far as the drill bit lasted
+      words.append(el('span', 'form', `LOT ${lot.no}`), el('strong', null, t.name), el('em', null, t.pitch), el('span', 'good', `+ ${t.bonus}`), el('span', 'bad', `− ${t.catch}`));
+      card.append(core, words);
+      card.addEventListener('click', () => { show(dom.lots, false); actions.newDig(lot); });
+      dom['lots-list'].append(card);
+    }
+    show(dom.lots, true);
+    dom['lots-list'].firstChild.focus({ preventScroll: true });
   });
+  const closeLots = () => { show(dom.lots, false); dom['btn-new'].focus({ preventScroll: true }); };
+  dom['btn-lots-back'].addEventListener('click', () => { actions.sound('ui'); closeLots(); });
+  dom.objective.addEventListener('click', () => { objOpen = objOpen > 0 ? 0 : 7; });
   dom['btn-hoist'].addEventListener('click', () => actions.hoist());
   dom['btn-charge'].addEventListener('click', () => actions.charge());
   dom['btn-relay'].addEventListener('click', () => actions.relay());
 
   // an ore chip flies from the rock face to the pack readout
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
   function fly(item, x, y) {
     if (document.querySelectorAll('.fly').length > 8) return;
     const from = view.project(x, y), to = dom.pack.getBoundingClientRect();
     const chip = el('i', `fly ${item}`);
-    chip.style.transform = `translate(${from.x - 6}px, ${from.y - 6}px)`;
     document.body.append(chip);
-    requestAnimationFrame(() => {
-      chip.style.transform = `translate(${to.left + 8}px, ${to.top + 2}px) scale(0.6)`;
-      chip.style.opacity = '0.4';
-    });
-    setTimeout(() => chip.remove(), 460);
+    chip.animate([{ transform: `translate(${from.x - 6}px, ${from.y - 6}px)`, opacity: 1 }, { transform: `translate(${to.left + 8}px, ${to.top + 2}px) scale(0.6)`, opacity: 0.4 }],
+      { duration: still.matches ? 1 : 430, easing: 'cubic-bezier(0.5, 0, 0.3, 1)' }).onfinish = () => chip.remove();
+  }
+
+  // a word that rises out of the rock where the thing happened
+  function float(x, y, text, small = null) {
+    while (dom.floats.childElementCount > 5) dom.floats.firstChild.remove();
+    const p = el('p', small ? 'big' : null), s = el('span', null, text), at = view.project(x, y);
+    if (small) s.append(el('small', null, small));
+    p.append(s); dom.floats.append(p);
+    const w = p.offsetWidth;
+    p.style.transform = `translate(${Math.max(8, Math.min(window.innerWidth - w - 8, at.x - w / 2))}px, ${Math.max(204, at.y - 34)}px)`;
+    s.addEventListener('animationend', () => p.remove());
   }
 
   return {
@@ -333,7 +361,7 @@ export function createUi({ sim, view, settings, career, actions }) {
         dom['title-record'].textContent = '';
         dom['title-record'].append(el('b', null, grade(career)), ` · ${n} of ${COMMENDATIONS.length} commendations`);
       }
-      confirmNew = 0; radio.queue.length = 0; show(dom.radio, false); show(dom.hint, false);
+      show(dom.lots, false); radio.queue.length = 0; show(dom.radio, false); show(dom.hint, false);
       show(dom.title, true);
       dom.title.setAttribute('data-ready', '');
       dom['btn-start'].focus({ preventScroll: true });
@@ -341,6 +369,7 @@ export function createUi({ sim, view, settings, career, actions }) {
     reset() {
       shownFunding = state.funding; packSig = objSig = campSig = storesSig = logSig = recordSig = ''; introHint = false;
       radio.queue.length = 0; radio.t = 0; hintT = 0; warnT = 0; deepHint = false; show(dom.radio, false);
+      railSig = ''; dom.floats.textContent = '';
     },
     menuOpen: () => menuOpen,
     closeMenu() { if (menuOpen) openMenu(false); },
@@ -353,6 +382,15 @@ export function createUi({ sim, view, settings, career, actions }) {
             hint('Pack full. Hoist to unload.', 4);
             dom['btn-hoist'].classList.remove('pulse'); void dom['btn-hoist'].offsetWidth; dom['btn-hoist'].classList.add('pulse');
             break;
+          case 'run':
+            setText(dom['run-count'], String(e.n));
+            dom.run.classList.toggle('overtime', e.overtime); setText(dom['run-word'], e.overtime ? 'Overtime' : 'Run');
+            dom.run.classList.remove('bump'); void dom.run.offsetWidth; dom.run.classList.add('bump');
+            if (e.began) float(rt.cx, rt.cy + 1.7, 'Overtime', 'Faster, and ore pays half again');
+            break;
+          case 'overtimePay': float(e.x, e.y, `+§${e.pay}`); break;
+          case 'vein': float(e.x, e.y - 0.6, 'Vein cleared', `${e.size} ${RESOURCE_NAMES[e.item].replace(' ore', '').toLowerCase()} · §${e.pay}`); break;
+          case 'plunge': if (e.n > 1) float(e.x, e.y - 1.2, `Straight through ×${e.n}`); break;
           case 'packRefuse': hint('Pack full. Hoist to unload.'); break;
           // a pick still swinging does not talk over a warning about what is moving
           case 'clank': if (warnT <= 0) hint(refusal(e.mat, e.need, state, e.y)); break;
@@ -437,11 +475,23 @@ export function createUi({ sim, view, settings, career, actions }) {
         const first = objSig === '';
         objSig = sig;
         setText(dom['objective-title'], obj.title); setText(dom['objective-detail'], obj.detail);
+        objOpen = 8;
         if (!first) { dom.objective.classList.remove('changed'); void dom.objective.offsetWidth; dom.objective.classList.add('changed'); }
       }
 
+      if (objOpen > 0) objOpen -= dt;
+      dom.objective.classList.toggle('open', objOpen > 0 || camp);
+
+      // the core sample fills in as the dig goes down
+      const dug = `${state.maxDepth}:${state.stats.blocks}`;
+      if (railSig !== dug) { railSig = dug; drawCore(dom['rail-core'], state.cells, WORLD.coreRow, state.maxDepth); }
+      dom['rail-mark'].style.top = `${Math.max(0, Math.min(100, ((rt.py + 1) / WORLD.coreRow) * 100)).toFixed(2)}%`;
+
       // controls
       const playing = mode === 'playing';
+      // the run shows from the third block, so that it never flickers on and off
+      show(dom.run, rt.run >= 3 && playing);
+      if (rt.run >= 3) dom['run-left'].style.transform = `scaleX(${Math.max(0, Math.min(1, rt.runT / FLOW.window_s)).toFixed(3)})`;
       show(actionsBox, playing); show(dom['btn-menu'], !camp && mode !== 'incident');
       if (playing) {
         const top = rt.cy < 0;

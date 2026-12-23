@@ -2,9 +2,10 @@
 // No rendering and no DOM. update(dt, input) advances the world and returns the events that
 // happened, which the renderer, audio and UI turn into feedback.
 
-import { WORLD, FEEL, TOOLS, HAZARD, ECONOMY, PULSE, DEEP, MANTLE } from './config.js';
+import { WORLD, FEEL, TOOLS, HAZARD, ECONOMY, PULSE, DEEP, MANTLE, FLOW, PLUNGE, VEIN } from './config.js';
 import { M, MATERIALS, isSolid, isOre } from './materials.js';
-import { packCount, packCap, lampRadius, smeltTime, ITEMS, SMELTS } from './state.js';
+import { packCount, packCap, lampRadius, smeltTime, royaltyOn, ITEMS, SMELTS } from './state.js';
+import { termsOf } from './lots.js';
 import { cooled, heatTime } from './deep.js';
 import { CURIO_ROWS } from './worldgen.js';
 
@@ -18,7 +19,9 @@ export function createSim(state) {
     cx: state.player.x, cy: state.player.y,
     facing: 1, aim: { x: 0, y: 1 },
     move: null,               // { tx, ty, speed } while stepping between cells
-    falling: false, vy: 0,
+    falling: false, vy: 0, fallFrom: 0, force: null, smashed: 0,
+    run: 0, runT: 0, carry: 0,        // blocks broken without a break, seconds left to break another, damage left over from the last
+    veins: new Map(),                 // ore cell -> the vein it belongs to: { item, size, left }
     swingT: 0, swingPhase: 0, striking: false,
     dmgIndex: -1, dmg: 0, dmgIdle: 0,
     hitStop: 0,
@@ -68,7 +71,7 @@ export function createSim(state) {
   function depthPay(row) {
     let pay = 0;
     for (const [from, per] of ECONOMY.depthPay) if (row >= from) pay = per;
-    return pay;
+    return Math.round(pay * (termsOf(state).depth || 1));
   }
 
   function arrive() {
@@ -82,8 +85,43 @@ export function createSim(state) {
     reveal();
   }
 
+  // ---- the run: blocks broken without a break ----
+  const overtime = () => rt.run >= FLOW.overtime;
+  const haste = () => 1 + FLOW.haste * Math.min(1, rt.run / FLOW.full);
+  function runOn() {
+    rt.run++; rt.runT = FLOW.window_s;
+    state.stats.run = Math.max(state.stats.run, rt.run);
+    emit('run', { n: rt.run, overtime: overtime(), began: rt.run === FLOW.overtime });
+  }
+  function runOver() {
+    if (rt.run >= FLOW.overtime) emit('runOver', { n: rt.run });
+    rt.run = 0; rt.runT = 0; rt.carry = 0;
+  }
+
+  // Which vein a piece of ore belongs to: everything of its kind it touches, worked out the first time any of it is dug.
+  function veinOf(x, y) {
+    const from = idx(x, y), known = rt.veins.get(from);
+    if (known) return known;
+    const mat = cell(x, y), vein = { size: 0, left: 0 }, queue = [[x, y]];
+    rt.veins.set(from, vein);
+    for (let q = 0; q < queue.length; q++) {
+      const [cx, cy] = queue[q];
+      vein.size++; vein.left++;
+      for (const [nx, ny] of [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]]) {
+        if (nx < 0 || nx >= W || ny < 0 || ny >= H || rt.veins.has(idx(nx, ny)) || cell(nx, ny) !== mat) continue;
+        rt.veins.set(idx(nx, ny), vein); queue.push([nx, ny]);
+      }
+    }
+    return vein;
+  }
+
   function collect(item, x, y) {
     state.stats.ore++;
+    if (overtime()) {
+      const pay = Math.ceil(royaltyOn(state, item) * FLOW.overtime_pay);
+      state.funding += pay; state.stats.overtime += pay;
+      emit('overtimePay', { x, y, pay });
+    }
     if (state.built.lift) rt.lift.push({ item, t: ECONOMY.lift_delay_s });
     else state.pack[item]++;
     emit('collect', { item, x, y, viaLift: state.built.lift });
@@ -99,6 +137,7 @@ export function createSim(state) {
 
   function breakCell(x, y, cause) {
     const mat = cell(x, y);
+    const vein = isOre(mat) ? veinOf(x, y) : null;
     state.cells[idx(x, y)] = M.AIR;
     state.stats.blocks++;
     if (rt.dmgIndex === idx(x, y)) { rt.dmgIndex = -1; rt.dmg = 0; }
@@ -108,6 +147,14 @@ export function createSim(state) {
       const n = CURIO_ROWS.indexOf(y);
       if (n >= 0 && !state.curios.includes(n)) { state.curios.push(n); emit('curio', { n, x, y }); }
     } else if (def.yields) collect(def.yields, x, y);
+    if (vein) {
+      vein.left--; rt.veins.delete(idx(x, y));
+      if (vein.left === 0 && vein.size >= VEIN.min) {
+        const pay = vein.size * royaltyOn(state, def.yields) * VEIN.factor;
+        state.funding += pay; state.stats.veins++;
+        emit('vein', { x, y, item: def.yields, size: vein.size, pay });
+      }
+    }
     if (mat === M.VOLATILE) { rt.charges.push({ x, y, t: DEEP.seam_fuse_s, seam: true }); emit('seamLit', { x, y }); }
     checkBoulderAbove(x, y);
   }
@@ -141,25 +188,53 @@ export function createSim(state) {
       } else if (def.tier === 1) state.flags.hitRock = true;
       else if (mat === M.GRANITE) state.flags.hitGranite = true;
       else if (mat === M.PERIDOTITE) state.flags.hitSill = true;
+      runOver();
       emit('clank', { x: tx, y: ty, mat, need: def.tier });
       return;
     }
     if (isOre(mat) && packFull()) { emit('packRefuse', { x: tx, y: ty }); return; }
     const i = idx(tx, ty);
-    if (rt.dmgIndex !== i) { rt.dmgIndex = i; rt.dmg = 0; }
+    // what the last block did not need goes into this one
+    if (rt.dmgIndex !== i) { rt.dmgIndex = i; rt.dmg = rt.carry; }
+    rt.carry = 0;
     rt.dmg += tool.damage * (def.family === 'soft' ? tool.softBonus : 1);
-    rt.dmgIdle = 0;
+    rt.dmgIdle = 0; rt.runT = FLOW.window_s;
     emit('hit', { x: tx, y: ty, mat, progress: Math.min(1, rt.dmg / def.hp), tool: tool.id });
     if (rt.dmg >= def.hp) {
-      breakCell(tx, ty, 'dig'); rt.hitStop = FEEL.break_hit_stop_ms / 1000;
+      const over = Math.min(rt.dmg - def.hp, tool.damage);
+      runOn();
+      breakCell(tx, ty, 'dig'); rt.carry = over; rt.hitStop = FEEL.break_hit_stop_ms / 1000;
       // What was holding melt up has just been dug away, and the melt is on its way down into the gap.
       // The direction still held from the dig does not carry the digger in under it.
       if (cell(tx, ty - 1) === M.MELT) rt.holdOff = { dx: tx - rt.cx, dy: ty - rt.cy };
     }
   }
 
+  // Landing with the tool held down. The fall is spent on whatever is underneath, block after block, until
+  // there is none of it left or something will not give. Returns true if there is still somewhere to fall.
+  function plunge(x, y) {
+    const tool = TOOLS[state.tool], fell = Math.min(PLUNGE.max_m, rt.cy - rt.fallFrom);
+    if (rt.force == null) {
+      if (fell < PLUNGE.min_m) return false;
+      rt.force = fell * PLUNGE.per_m * Math.max(1, tool.damage); rt.smashed = 0;
+    }
+    const mat = cell(x, y), def = MATERIALS[mat];
+    if (y >= H || !isSolid(mat) || def.tier > tool.tier || def.hp <= 0 || (isOre(mat) && packFull())) return false;
+    const soft = def.family === 'soft' ? tool.softBonus : 1, i = idx(x, y);
+    const had = rt.dmgIndex === i ? rt.dmg : 0, need = (def.hp - had) / soft;
+    if (rt.force < need) {
+      rt.dmgIndex = i; rt.dmg = had + rt.force * soft; rt.dmgIdle = 0; rt.runT = FLOW.window_s; rt.force = 0;
+      return false;
+    }
+    rt.force -= need; rt.smashed++;
+    runOn();
+    breakCell(x, y, 'plunge');
+    // it carries on down, but not into whatever was being held up beside it
+    return cell(x, y - 1) !== M.MELT && !solidAt(x, y);
+  }
+
   function startIncident(cause) {
-    const lost = packCount(state);
+    runOver();    const lost = packCount(state);
     for (const k of ITEMS) state.pack[k] = 0;
     state.stats.incidents++;
     rt.incident = { cause, lost, t: HAZARD.incident_s };
@@ -173,7 +248,7 @@ export function createSim(state) {
     const cargo = { ...state.pack };
     const total = packCount(state);
     let royalty = 0;
-    for (const k of Object.keys(cargo)) { state.stores[k] += cargo[k]; state.pack[k] = 0; royalty += cargo[k] * ECONOMY.royalty[k]; }
+    for (const k of Object.keys(cargo)) { state.stores[k] += cargo[k]; state.pack[k] = 0; royalty += cargo[k] * royaltyOn(state, k); }
     state.funding += royalty;
     if (total > 0) emit('unload', { cargo, total, royalty });
   }
@@ -208,6 +283,7 @@ export function createSim(state) {
       if (rt.cy === SURFACE && !rt.move && !rt.falling) { toSurface(); return; }
       if (rt.cy > SURFACE) {
         rt.returnPos = { x: rt.cx, y: rt.cy };
+        runOver();
         rt.move = null; rt.falling = false; rt.vy = 0;
         rt.mode = 'hoisting';
         state.stats.hoists++;
@@ -247,9 +323,11 @@ export function createSim(state) {
         rt.cy += 1;
         arrive();
         if (solidAt(rt.cx, rt.cy + 1)) {
-          rt.py = rt.cy; rt.falling = false;
-          emit('land', { x: rt.cx, y: rt.cy, speed: rt.vy });
-          rt.vy = 0;
+          const speed = rt.vy;
+          if (input.dy > 0 && plunge(rt.cx, rt.cy + 1)) { rt.vy *= 0.8; continue; }
+          rt.py = rt.cy; rt.falling = false; rt.vy = 0;
+          emit('land', { x: rt.cx, y: rt.cy, speed });
+          if (rt.smashed > 0) { state.stats.plunge = Math.max(state.stats.plunge, rt.smashed); emit('plunge', { x: rt.cx, y: rt.cy, n: rt.smashed }); }
           break;
         }
       }
@@ -262,7 +340,7 @@ export function createSim(state) {
       const sx = rt.cx + input.dx;
       const side = input.dx !== 0 && input.dy === 0 && sx >= 0 && sx < W && rt.cy > SURFACE;
       const holds = side && (cell(sx, rt.cy) !== M.AIR || solidAt(sx, rt.cy + 1));
-      if (!holds) { rt.falling = true; rt.vy = 1.5; return; }
+      if (!holds) { rt.falling = true; rt.vy = 1.5; rt.fallFrom = rt.cy; rt.force = null; rt.smashed = 0; return; }
     }
 
     const dx = input.dx, dy = input.dy;
@@ -286,7 +364,7 @@ export function createSim(state) {
     }
     const tool = TOOLS[state.tool];
     rt.striking = true;
-    rt.swingT -= dt;
+    rt.swingT -= dt * haste();
     rt.swingPhase = Math.max(0, Math.min(1, 1 - rt.swingT / tool.swing));
     if (rt.swingT <= 0) { rt.swingT += tool.swing; if (rt.swingT < 0) rt.swingT = tool.swing; strike(tx, ty, tool); }
   }
@@ -389,7 +467,7 @@ export function createSim(state) {
   function updateMachines(dt) {
     for (let i = rt.lift.length - 1; i >= 0; i--) {
       rt.lift[i].t -= dt;
-      if (rt.lift[i].t <= 0) { state.stores[rt.lift[i].item]++; state.funding += ECONOMY.royalty[rt.lift[i].item]; emit('delivered', { item: rt.lift[i].item }); rt.lift.splice(i, 1); }
+      if (rt.lift[i].t <= 0) { state.stores[rt.lift[i].item]++; state.funding += royaltyOn(state, rt.lift[i].item); emit('delivered', { item: rt.lift[i].item }); rt.lift.splice(i, 1); }
     }
     if (state.built.furnace) {
       const f = state.furnace;
@@ -471,6 +549,9 @@ export function createSim(state) {
       if (rt.dmgIdle > HAZARD.damage_regen_s) { rt.dmgIndex = -1; rt.dmg = 0; emit('heal'); }
     }
 
+    // a run waits for nobody, but it does not count a fall against you
+    if (rt.run > 0 && !rt.falling) { rt.runT -= dt; if (rt.runT <= 0) runOver(); }
+
     switch (rt.mode) {
       case 'playing':
         updatePlayer(dt, input);
@@ -534,6 +615,6 @@ export function createSim(state) {
     // Back on a save whose discovery was made but whose report was never read.
     resumeReveal(row, key) { rt.mode = 'reveal'; rt.revealRow = row; rt.revealKey = key; rt.revealT = 30; rt.anomalyRevealed = true; },
     damageOf(x, y) { return rt.dmgIndex === idx(x, y) ? rt.dmg / MATERIALS[state.cells[idx(x, y)]].hp : 0; },
-    flushLift() { for (const l of rt.lift) { state.stores[l.item]++; state.funding += ECONOMY.royalty[l.item]; } rt.lift = []; },
+    flushLift() { for (const l of rt.lift) { state.stores[l.item]++; state.funding += royaltyOn(state, l.item); } rt.lift = []; },
   };
 }

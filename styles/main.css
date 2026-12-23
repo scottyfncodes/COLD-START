@@ -82,7 +82,7 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 .noscript { position: fixed; inset: auto 0 0 0; padding: var(--s-4); text-align: center; }
 
 /* ---- title ---- */
-.title { display: flex; flex-direction: column; justify-content: space-between; padding: calc(var(--s-5) + var(--safe-t)) calc(var(--s-5) + var(--safe-r)) calc(var(--s-4) + var(--safe-b)) calc(var(--s-5) + var(--safe-l)); background: linear-gradient(180deg, rgba(13, 19, 24, 0.5) 0%, rgba(13, 19, 24, 0) 38%, rgba(13, 19, 24, 0) 50%, rgba(13, 19, 24, 0.9) 72%); }
+.title { display: flex; flex-direction: column; justify-content: space-between; padding: calc(var(--s-5) + var(--safe-t)) calc(var(--s-5) + var(--safe-r)) calc(var(--s-4) + var(--safe-b)) calc(var(--s-5) + var(--safe-l)); background: linear-gradient(180deg, rgba(9, 14, 24, 0.55) 0%, rgba(9, 14, 24, 0) 36%, rgba(9, 14, 24, 0) 62%, rgba(7, 9, 12, 0.72) 76%, rgba(7, 9, 12, 0.9) 100%); }
 .title-head { display: grid; gap: var(--s-2); }
 .logo { font-family: var(--display); font-weight: 700; font-size: clamp(72px, 23vw, 150px); line-height: 0.82; letter-spacing: -0.01em; text-transform: uppercase; display: flex; flex-direction: column; margin-top: var(--s-2); text-shadow: 0 2px 0 rgba(13, 19, 24, 0.35); }
 .logo span:last-child { color: var(--primary); }
@@ -93,8 +93,11 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 .status dt { font-size: var(--t-xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); align-self: center; }
 .status dd { font-family: var(--display); font-weight: 700; font-size: var(--t-lg); letter-spacing: 0.05em; text-transform: uppercase; }
 #title-temp { font-variant-numeric: tabular-nums; }
-.title .status { margin: 0 calc(var(--s-3) * -1); padding: var(--s-1) var(--s-3); background: rgba(13, 19, 24, 0.62); border-radius: var(--radius); }
-.title .status > div:last-child { border-bottom: 0; }
+.title .status { grid-template-columns: repeat(3, auto); justify-content: space-between; gap: var(--s-3); }
+.title .status > div { display: grid; justify-content: start; gap: 0; border: 0; padding: 0; text-shadow: 0 1px 6px rgba(5, 8, 11, 0.95); }
+.title .status dd { white-space: nowrap; }
+@media (max-width: 359px) { .title .status { gap: var(--s-2); } .title .status dt { letter-spacing: -0.04em; } .title .status dd { font-size: 17px; } .title .tagline { font-size: 15px; letter-spacing: 0.05em; } }
+.title .status dt { justify-self: start; white-space: nowrap; color: #d3dade; letter-spacing: 0.02em; }
 .credit { font-size: var(--t-xs); color: var(--dim); text-align: center; letter-spacing: 0.04em; }
 .credit a { color: inherit; text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--s-2); }
 .credit a:hover { text-decoration: underline; }
@@ -102,12 +105,32 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 .title[data-ready] .title-foot { animation: rise 700ms 320ms both cubic-bezier(0.2, 0.7, 0.2, 1); }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 
+/* ---- the leases on offer ---- */
+.lots-plate { width: min(520px, 100%); max-height: 100%; overflow-y: auto; padding: var(--s-4); display: grid; gap: var(--s-2); background: var(--bg); border-top: 3px solid var(--primary); touch-action: pan-y; }
+.dim { color: var(--dim); }
+#lots { padding: calc(var(--s-3) + var(--safe-t)) var(--s-3) calc(var(--s-3) + var(--safe-b)); }
+#lots-list { display: grid; gap: var(--s-2); }
+.lot { position: relative; display: block; width: 100%; min-height: 124px; padding: 0 0 0 58px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); text-align: left; cursor: pointer; overflow: hidden; transition: border-color 120ms, transform 80ms; }
+.lot:hover, .lot:focus-visible { border-color: var(--primary); } .lot:active { transform: scale(0.99); }
+.lot canvas { position: absolute; left: 0; top: 0; width: 46px; height: 100%; }
+.lot > span { display: grid; gap: 3px; padding: var(--s-2) var(--s-3) var(--s-2) 0; align-content: center; }
+.lot .form { font-size: var(--t-xs); letter-spacing: 0.06em; color: var(--dim); }
+.lot strong { font-family: var(--display); font-weight: 700; font-size: 22px; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; }
+.lot em { font-size: 12px; line-height: 1.35; color: var(--dim); }
+.lot .good, .lot .bad { font-size: 12px; line-height: 1.35; font-weight: 600; } .lot .good { color: #8fe3a8; } .lot .bad { color: #ffab7d; }
+
 /* ---- HUD ---- */
-.hud-top { position: absolute; top: calc(var(--s-2) + var(--safe-t)); left: calc(var(--s-2) + var(--safe-l)); right: calc(var(--s-2) + var(--safe-r)); display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--s-2); max-width: 560px; }
-.readout { display: grid; padding: var(--s-2) var(--s-3); min-width: 0; }
-.readout .value { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line-height: 1; letter-spacing: 0.02em; white-space: nowrap; }
-.readout .value small { font-size: var(--t-md); font-weight: 600; }
-.readout .sub { font-size: var(--t-xs); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 16px; text-transform: uppercase; letter-spacing: -0.03em; }
+/* No boxes over the dig: the readouts sit in the dark at the top of the shaft, and the dark is the scrim. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#hud::before { content: ""; position: absolute; inset: 0 0 auto; height: calc(150px + var(--safe-t)); background: linear-gradient(180deg, rgba(5, 8, 11, 0.94) 0%, rgba(5, 8, 11, 0.78) 48%, rgba(5, 8, 11, 0) 100%); }
+#hud[data-mode="camp"]::before { height: calc(112px + var(--safe-t)); }
+.hud-top { position: absolute; top: calc(var(--s-3) + var(--safe-t)); left: calc(var(--s-4) + var(--safe-l)); right: calc(var(--s-4) + var(--safe-r)); display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--s-4); max-width: 620px; }
+.readout { position: relative; display: grid; gap: 3px; min-width: 0; align-content: start; background: none; border: 0; }
+.readout .value { font-family: var(--display); font-weight: 700; font-size: 26px; line-height: 34px; letter-spacing: 0.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.readout .value small { font-size: var(--t-md); font-weight: 600; color: var(--dim); }
+#hud-depth .value { font-size: 42px; height: 34px; letter-spacing: -0.005em; }
+#hud-funds { justify-items: center; } #hud-temp { justify-items: end; }
+.readout .sub { font-family: var(--display); font-weight: 600; font-size: var(--t-sm); line-height: 16px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 16px; max-width: 100%; text-transform: uppercase; letter-spacing: 0.06em; }
 .readout.cold .value, .readout.cold .sub { color: var(--accent); }
 .readout.warming .value, .readout.warming .sub { color: #8fe3a8; }
 .btn.square.empty { opacity: 0.55; }
@@ -124,15 +147,42 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 .pack .word { font-size: var(--t-xs); margin-left: var(--s-1); }
 .pack.full .word { color: var(--primary); font-weight: 600; }
 
-.objective { position: absolute; top: calc(var(--s-2) + var(--safe-t) + 78px); left: calc(var(--s-2) + var(--safe-l)); right: calc(var(--s-2) + var(--safe-r)); max-width: 560px; padding: var(--s-2) var(--s-3); display: grid; grid-template-columns: auto 1fr; column-gap: var(--s-2); align-items: baseline; border-left: 3px solid var(--primary); }
-.objective strong { font-family: var(--display); font-weight: 700; font-size: var(--t-lg); line-height: 1.1; letter-spacing: 0.04em; text-transform: uppercase; }
-.objective .memo { grid-column: 1 / -1; font-size: 12px; color: var(--dim); }
-.objective.changed { animation: flag 600ms ease-out; }
-@keyframes flag { 0% { background: var(--primary); } }
+/* One line until it changes or is asked; then all of it, for as long as it takes to read. */
+.objective { position: absolute; top: calc(var(--s-3) + var(--safe-t) + 58px); left: calc(var(--s-2) + var(--safe-l)); max-width: min(560px, calc(100% - 2 * var(--s-2))); min-height: 44px; padding: 0 var(--s-2); border: 0; background: none; text-align: left; display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 0 var(--s-2); cursor: pointer; }
+.objective::before { content: ""; flex: 0 0 auto; width: 8px; height: 8px; background: var(--primary); transform: rotate(45deg); margin: 0 2px; }
+.objective strong { font-family: var(--display); font-weight: 700; font-size: 17px; line-height: 1.15; letter-spacing: 0.05em; text-transform: uppercase; text-shadow: 0 1px 6px rgba(5, 8, 11, 0.9); }
+.objective .memo { flex: 1 0 100%; padding-left: 20px; font-size: 12px; color: #c6d0d3; overflow: hidden; max-height: 0; opacity: 0; transition: max-height 260ms ease, opacity 200ms; text-shadow: 0 1px 5px rgba(5, 8, 11, 1), 0 0 2px rgba(5, 8, 11, 1); }
+.objective.open .memo { max-height: 72px; opacity: 1; }
+.objective.changed strong { animation: flag 900ms ease-out; }
+@keyframes flag { 0% { color: var(--primary); } }
 
-.radio { position: absolute; top: calc(var(--s-2) + var(--safe-t) + 78px); left: calc(var(--s-2) + var(--safe-l)); right: calc(var(--s-2) + var(--safe-r)); max-width: 560px; padding: var(--s-3); display: grid; gap: var(--s-1); pointer-events: auto; animation: slide var(--slide); }
+.radio { position: absolute; top: calc(var(--s-3) + var(--safe-t) + 64px); left: calc(var(--s-2) + var(--safe-l)); right: calc(var(--s-2) + var(--safe-r)); max-width: 560px; padding: var(--s-2) var(--s-3); border-left: 3px solid var(--primary); display: grid; gap: 2px; pointer-events: auto; animation: slide var(--slide); }
 .radio .label { color: var(--primary); }
-.radio.find .label { color: var(--accent); }
+.radio.find .label { color: var(--accent); } .radio.find { border-left-color: var(--accent); }
+
+/* The lease as a core sample: what has been dug through, in its own colours, and where the digger is in it. */
+#rail { position: absolute; left: calc(6px + var(--safe-l)); top: calc(176px + var(--safe-t)); bottom: calc(76px + var(--safe-b)); width: 7px; border-radius: 4px; background: rgba(238, 243, 241, 0.13); }
+#rail-core { display: block; width: 100%; height: 100%; border-radius: 4px; image-rendering: pixelated; }
+#rail-mark { position: absolute; left: -2px; top: 0; width: 11px; height: 3px; margin-top: -1px; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1.5px rgba(5, 8, 11, 0.85); }
+#hud[data-mode="camp"] #rail { display: none; }
+
+/* The run */
+#run { position: absolute; right: calc(var(--s-4) + var(--safe-r)); top: calc(204px + var(--safe-t)); display: grid; justify-items: end; text-align: right; text-shadow: 0 1px 8px rgba(5, 8, 11, 0.9); }
+#run b { font-family: var(--display); font-weight: 700; font-size: 40px; line-height: 0.95; font-variant-numeric: tabular-nums; }
+#run span { font-family: var(--display); font-weight: 700; font-size: var(--t-sm); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+#run i { display: block; width: 74px; height: 3px; margin-top: 4px; background: rgba(238, 243, 241, 0.2); border-radius: 2px; overflow: hidden; }
+#run u { display: block; height: 100%; width: 100%; background: var(--text); transform-origin: right; }
+#run.overtime b, #run.overtime span { color: var(--primary); } #run.overtime u { background: var(--primary); } #run.overtime b { font-size: 52px; }
+#run.bump b { animation: bump 160ms ease-out; }
+@keyframes bump { 0% { transform: scale(1.3); } }
+
+/* Words that rise out of the rock */
+#floats { position: absolute; inset: 0; overflow: hidden; }
+#floats p { position: absolute; left: 0; top: 0; font-family: var(--display); font-weight: 700; font-size: 17px; line-height: 1.05; letter-spacing: 0.05em; text-transform: uppercase; text-align: center; white-space: nowrap; color: #ffd98a; text-shadow: 0 1px 0 rgba(5, 8, 11, 0.9), 0 0 8px rgba(5, 8, 11, 0.85); }
+#floats p > span { display: block; animation: float 1300ms cubic-bezier(0.15, 0.7, 0.3, 1) both; transform-origin: center; }
+#floats p.big { font-size: 27px; color: #fff; } #floats p.big small { display: block; font-size: 15px; color: #ffd98a; } #floats p.big > span { animation-duration: 1900ms; }
+@keyframes float { 0% { opacity: 0; transform: translateY(8px) scale(0.6); } 14% { opacity: 1; transform: translateY(-6px) scale(1.12); } 26% { transform: translateY(-10px) scale(1); } 74% { opacity: 1; } 100% { opacity: 0; transform: translateY(-46px); } }
+
 @keyframes slide { from { opacity: 0; transform: translateY(-8px); } }
 
 .hint { position: absolute; left: 50%; bottom: calc(var(--s-5) + var(--safe-b) + 84px); transform: translateX(-50%); width: max-content; max-width: calc(100% - 2 * (84px + var(--safe-r))); text-wrap: balance; padding: var(--s-2) var(--s-3); background: var(--plate); border: 1px solid var(--primary); border-radius: var(--radius); font-size: var(--t-sm); text-align: center; animation: slide var(--slide); }
@@ -160,7 +210,7 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 .stick { position: fixed; left: -46px; top: -46px; width: 92px; height: 92px; border: 2px solid rgba(238, 243, 241, 0.35); border-radius: 50%; pointer-events: none; }
 .stick-knob { position: absolute; left: 24px; top: 24px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255, 107, 31, 0.85); }
 
-.fly { position: fixed; left: 0; top: 0; width: 12px; height: 12px; border-radius: 2px; pointer-events: none; transition: transform 420ms cubic-bezier(0.5, 0, 0.3, 1), opacity 420ms; z-index: 5; }
+.fly { position: fixed; left: 0; top: 0; width: 12px; height: 12px; border-radius: 2px; pointer-events: none; z-index: 5; }
 .fly.coal { background: #6f7480; } .fly.iron { background: #d9683a; } .fly.copper { background: #35c2a2; } .fly.tungsten { background: #b9c6ee; } .fly.nickel { background: #e8c64e; }
 
 /* ---- camp sheet ---- */
@@ -222,7 +272,7 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 /* ---- desktop: the camp becomes a side panel, readouts get room ---- */
 @media (min-width: 760px) and (min-height: 520px) {
   .sheet { left: auto; top: 0; bottom: 0; right: 0; width: 440px; height: auto; border-top: 0; border-left: 3px solid var(--primary); }
-  .hud-top, .objective, .radio { max-width: 520px; }
+  .objective, .radio { max-width: 520px; } #rail { left: 18px; } .objective, .radio { left: 14px; } .hud-top { left: 24px; } #run { right: 28px; top: 28px; }
   .title { padding: var(--s-6) 56px; }
   .title-foot { width: 400px; }
   .btn.square { width: 76px; height: 76px; }

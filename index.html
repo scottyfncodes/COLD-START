@@ -67,30 +67,43 @@
     </div>
   </section>
 
+  <!-- The next lease -->
+  <section id="lots" class="overlay center scrim" hidden aria-label="Leases on offer">
+    <div class="plate lots-plate">
+      <p class="eyebrow">Form 27-B · Leases on offer</p>
+      <h2>Pick a hole</h2>
+      <p class="memo dim" id="lots-note"></p>
+      <div id="lots-list"></div>
+      <button id="btn-lots-back" class="btn text" type="button">Keep the lease I have</button>
+    </div>
+  </section>
+
   <!-- HUD -->
   <section id="hud" hidden>
     <div class="hud-top">
       <div class="plate readout" id="hud-depth">
-        <span class="label">Depth</span>
+        <span class="label sr">Depth</span>
         <span class="value"><span id="depth-value">0</span><small> m</small></span>
         <span class="sub" id="layer-name">Surface</span>
       </div>
       <div class="plate readout" id="hud-funds">
-        <span class="label">Funding</span>
+        <span class="label sr">Funding</span>
         <span class="value">§<span id="funding-value">0</span></span>
         <span class="sub pack" id="pack" role="img" aria-label="Pack"></span>
       </div>
       <div class="plate readout cold" id="hud-temp">
-        <span class="label">Global mean</span>
+        <span class="label sr">Global mean</span>
         <span class="value"><span id="temp-value">4.0°C</span></span>
         <span class="sub" id="temp-stage">Chilly ▼</span>
       </div>
     </div>
-    <div class="plate objective" id="objective" aria-live="polite">
-      <span class="label">Next</span>
-      <strong id="objective-title">Dig</strong>
+    <button class="objective" id="objective" type="button">
+      <strong id="objective-title" aria-live="polite">Dig</strong>
       <span id="objective-detail" class="memo"></span>
-    </div>
+    </button>
+    <div id="rail" aria-hidden="true"><canvas id="rail-core" width="7" height="298"></canvas><i id="rail-mark"></i></div>
+    <div id="run" hidden><b id="run-count">0</b><span id="run-word">run</span><i><u id="run-left"></u></i></div>
+    <div id="floats" aria-hidden="true"></div>
     <div id="radio" class="plate radio" hidden role="status">
       <span class="label" id="radio-from"></span>
       <p id="radio-text" class="memo"></p>

@@ -17,7 +17,7 @@ export function createAudio(settings) {
   let ctx = null, master = null, sfx = null, musicGain = null, caveGain = null, windGain = null;
   const buffers = {};
   let loading = null, noise = null, drill = null, drillGain = null, drillUntil = 0, combo = 0, comboAt = 0;
-  let lance = false;
+  let lance = false, scoreGain = null, echo = null, noteAt = 0, step = 0;
   // older Safari cannot decode Ogg Vorbis: the same sounds are shipped as AAC beside it
   const ogg = typeof Audio !== 'undefined' && new Audio().canPlayType('audio/ogg; codecs="vorbis"') !== '';
   const urlOf = (name) => (ogg ? SOUNDS[name] : `assets/audio/aac/${name}.m4a`);
@@ -35,6 +35,12 @@ export function createAudio(settings) {
     sfx = ctx.createGain(); sfx.gain.value = 0.9; sfx.connect(master);
     musicGain = ctx.createGain(); musicGain.gain.value = 0; musicGain.connect(master);
     caveGain = ctx.createGain(); caveGain.gain.value = 0; caveGain.connect(master);
+    // the score below ground: a few notes at a time into a long echo, on a channel of its own
+    scoreGain = ctx.createGain(); scoreGain.gain.value = 0; scoreGain.connect(master);
+    echo = ctx.createDelay(1.5); echo.delayTime.value = 0.62;
+    const back = ctx.createGain(); back.gain.value = 0.46;
+    const dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 1500;
+    echo.connect(dull); dull.connect(back); back.connect(echo); dull.connect(scoreGain);
     windGain = ctx.createGain(); windGain.gain.value = 0; windGain.connect(master);
     const len = ctx.sampleRate;
     noise = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -151,6 +157,41 @@ export function createAudio(settings) {
     for (let i = 0; i < 4; i++) burst({ type: 'bandpass', freq: 900 + i * 300, q: 6, dur: 0.5, volume: 0.14, tone: 330 * 2 ** (i / 3), toneDur: 0.9, toneVol: 0.2, toneSweep: 1, delay: c + 0.4 + i * 0.5 });
   }
 
+  // One struck note: a soft bell with a fifth in it, into the given channel.
+  function chime(freq, { delay = 0, volume = 0.2, dur = 0.5, type = 'sine', out = sfx, attack = 0.005 } = {}) {
+    if (!ctx) return;
+    const t = ctx.currentTime + delay;
+    for (const [ratio, level] of [[1, 1], [2.01, 0.28], [3.02, 0.1]]) {
+      const o = ctx.createOscillator(); o.type = type; o.frequency.value = freq * ratio;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(volume * level, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur / ratio ** 0.5);
+      o.connect(g); g.connect(out); if (out === scoreGain) g.connect(echo);
+      o.start(t); o.stop(t + dur + 0.05);
+    }
+  }
+  const semis = (n, root = 220) => root * 2 ** (n / 12);
+  // each run climbs the same five notes, so a long one is a tune and a broken one is noticed
+  const CLIMB = [0, 2, 4, 7, 9];
+  const climb = (n) => CLIMB[n % 5] + 12 * Math.min(2, Math.floor(n / 5));
+
+  // The score by zone: [to this row, root, scale, seconds between notes]. Colder and slower at first;
+  // lower and closer together as it gets hot.
+  const ZONES = [
+    [45, 220, [0, 3, 7, 10, 12, 15], 3.4],
+    [84, 196, [0, 2, 3, 7, 10, 14], 3.1],
+    [124, 174.6, [0, 3, 7, 8, 12, 15], 2.9],
+    [230, 146.8, [0, 1, 5, 7, 8, 12], 2.5],
+    [999, 130.8, [0, 1, 4, 7, 8, 11], 2.1],
+  ];
+  function score(row, lively) {
+    const now = ctx.currentTime;
+    if (now < noteAt) return;
+    const [, root, scale, gap] = ZONES.find(([to]) => row < to);
+    noteAt = now + gap * (lively ? 0.5 : 1) * (0.7 + Math.random() * 0.7);
+    step++;
+    chime(semis(scale[Math.floor(Math.random() * scale.length)], root * (Math.random() < 0.3 ? 2 : 1)), { volume: 0.13, dur: 2.6, out: scoreGain, attack: 0.03 });
+    if (step % 4 === 1) chime(root / 2, { volume: 0.2, dur: 6, type: 'triangle', out: scoreGain, attack: 0.9 });
+  }
+
   function updateDrill() {
     if (!ctx) return;
     const on = ctx.currentTime < drillUntil;
@@ -178,13 +219,17 @@ export function createAudio(settings) {
     resume() { if (ctx && ctx.state !== 'running') ctx.resume(); },
     ui() { play('click', { volume: 0.5 }); },
     // depth01: 0 on the surface, 1 underground. freeze: 0..1. onTitle: music up.
-    mix(depth01, freeze, mode) {
+    // row: how deep, for the score. lively: a run is on.
+    mix(depth01, freeze, mode, row = 0, lively = false) {
       if (!ctx) return;
       const t = ctx.currentTime;
       const musicOn = settings.music && (mode === 'title' || mode === 'camp');
       musicGain.gain.setTargetAtTime(musicOn ? 0.3 : settings.music && depth01 < 0.5 ? 0.1 : 0, t, 0.8);
       caveGain.gain.setTargetAtTime(depth01 * 0.5, t, 0.5);
       windGain.gain.setTargetAtTime((1 - depth01) * (0.25 + freeze * 0.35), t, 0.5);
+      const below = settings.music && mode === 'playing' && depth01 > 0.6;
+      scoreGain.gain.setTargetAtTime(below ? 0.75 : 0, t, 0.9);
+      if (below) score(row, lively);
       updateDrill();
     },
     onEvents(events) {
@@ -194,6 +239,16 @@ export function createAudio(settings) {
           case 'hit': strike(e.mat, e.tool); break;
           case 'break': if (e.cause !== 'blast') crumble(e.mat); break;
           case 'clank': clank(); break;
+          case 'run':
+            if (e.n >= 3) chime(semis(climb(e.n - 3), e.overtime ? 440 : 330), { volume: e.overtime ? 0.1 : 0.07, dur: 0.28 });
+            if (e.began) [0, 7, 12].forEach((n, i) => chime(semis(n, 660), { delay: i * 0.09, volume: 0.16, dur: 0.8 }));
+            break;
+          case 'runOver': chime(330, { volume: 0.1, dur: 0.3 }); chime(247, { delay: 0.11, volume: 0.1, dur: 0.5 }); break;
+          case 'vein': [0, 4, 7, 12, 16].slice(0, Math.max(3, Math.min(5, e.size))).forEach((n, i) => chime(semis(n, 523), { delay: i * 0.07, volume: 0.15, dur: 0.7 })); break;
+          case 'plunge':
+            play('explosion', { volume: Math.min(0.75, 0.3 + e.n * 0.09), rate: 1.25 - Math.min(0.4, e.n * 0.05) });
+            burst({ freq: 260, dur: 0.4, volume: 0.6, tone: 78, toneDur: 0.35, toneVol: 0.8, sweep: 0.3, toneSweep: 0.45 });
+            break;
           case 'packRefuse': burst({ freq: 300, dur: 0.08, volume: 0.3, tone: 160, toneDur: 0.1, toneVol: 0.3 }); break;
           case 'collect': {
             const now = ctx.currentTime;

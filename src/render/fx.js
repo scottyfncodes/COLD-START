@@ -1,14 +1,15 @@
-// Particles and camera kick: debris, dust, sparks. Pooled and CPU-simulated; nothing allocates per hit.
+// Particles and camera kick: debris that bounces off the rock it came out of, dust, sparks, and the motes
+// that hang in the lamp. Pooled and CPU-simulated; nothing allocates per hit.
 
 import * as THREE from 'three';
 import { FEEL } from '../game/config.js';
 import { softDot } from './textures.js';
 
-const DEBRIS = 260, DUST = 40;
+const DEBRIS = 260, DUST = 40, MOTES = 90;
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _c = new THREE.Color();
 
 export function createFx(scene) {
-  const debrisMesh = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(0.09, 0), new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), DEBRIS);
+  const debrisMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.085, 0).scale(1, 0.72, 0.85), new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true }), DEBRIS);
   debrisMesh.frustumCulled = false; debrisMesh.count = DEBRIS;
   debrisMesh.setColorAt(0, _c.set('#fff'));
   scene.add(debrisMesh);
@@ -23,6 +24,12 @@ export function createFx(scene) {
   });
   let nextDust = 0;
 
+  const moteAt = new Float32Array(MOTES * 3), moteColor = new Float32Array(MOTES * 3), moteGeo = new THREE.BufferGeometry();
+  for (let i = 0; i < MOTES; i++) { moteAt[i * 3] = (Math.random() - 0.5) * 8; moteAt[i * 3 + 1] = (Math.random() - 0.5) * 12; moteAt[i * 3 + 2] = Math.random() * 0.9 - 0.2; }
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(moteAt, 3)); moteGeo.setAttribute('color', new THREE.BufferAttribute(moteColor, 3));
+  const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ map: dustTex, size: 0.085, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  motes.frustumCulled = false; motes.visible = false; scene.add(motes);
+
   const shake = { x: 0, y: 0, amp: 0 };
 
   function chips(x, y, color, count, { speed = 3, dir = null, glow = false, size = 1, z = 0.5 } = {}) {
@@ -33,7 +40,7 @@ export function createFx(scene) {
       d.vx = Math.cos(a) * v + (dir ? -dir.x * speed * 0.7 : 0);
       d.vy = Math.sin(a) * v + 1.5 + (dir ? dir.y * speed * 0.7 : 0);
       d.vz = 0.5 + Math.random() * 2.2;
-      d.max = d.life = FEEL.debris_life_s * (0.6 + Math.random() * 0.6);
+      d.max = d.life = FEEL.debris_life_s * (0.7 + Math.random() * 1.1) * (glow ? 0.6 : 1);
       d.spin = (Math.random() - 0.5) * 20; d.size = size * (0.5 + Math.random() * 0.9); d.glow = glow;
       _c.set(color);
       if (glow) _c.multiplyScalar(3); else _c.multiplyScalar(0.75 + Math.random() * 0.5);
@@ -58,16 +65,36 @@ export function createFx(scene) {
     shake,
     chips, puff,
     kick(amount) { shake.amp = Math.max(shake.amp, amount); },
-    update(dt) {
+    // Motes drift about the digger, and only show where there is light to show them in.
+    drift(dt, time, x, y, light) {
+      motes.visible = !!light;
+      if (!light) return;
+      for (let i = 0; i < MOTES; i++) {
+        const o = i * 3;
+        moteAt[o] += Math.sin(time * 0.5 + i * 1.7) * 0.16 * dt; moteAt[o + 1] += (Math.cos(time * 0.4 + i * 2.3) * 0.16 - 0.05) * dt;
+        if (moteAt[o] < -3.6) moteAt[o] += 7.2; else if (moteAt[o] > 3.6) moteAt[o] -= 7.2;
+        while (moteAt[o + 1] < y - 6) moteAt[o + 1] += 12;
+        while (moteAt[o + 1] > y + 6) moteAt[o + 1] -= 12;
+        light(moteAt[o], -moteAt[o + 1], _c);
+        const k = 0.28 * (0.55 + 0.45 * Math.sin(time * 1.1 + i));
+        moteColor[o] = Math.min(1, _c.r * k); moteColor[o + 1] = Math.min(1, _c.g * k); moteColor[o + 2] = Math.min(1, _c.b * k);
+      }
+      moteGeo.attributes.position.needsUpdate = true; moteGeo.attributes.color.needsUpdate = true;
+    },
+    // solid(x, row): is that metre rock? Debris that meets it bounces, and most of it ends up on the floor.
+    update(dt, solid) {
       for (let i = 0; i < DEBRIS; i++) {
         const d = debris[i];
         if (d.life <= 0) { _m.makeScale(0, 0, 0); debrisMesh.setMatrixAt(i, _m); continue; }
         d.life -= dt;
         d.vy -= 22 * dt;
-        d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+        d.z += d.vz * dt; if (d.z > 1.4) d.vz = 0;
+        const nx = d.x + d.vx * dt, ny = d.y + d.vy * dt, was = solid(d.x, d.y);
+        if (!was && solid(nx, d.y)) d.vx *= -0.45; else d.x = nx;
+        if (!was && solid(d.x, ny)) { d.vy *= -0.38; d.vx *= 0.7; d.spin *= 0.6; } else d.y = ny;
         const k = Math.max(0, d.life / d.max);
-        _p.set(d.x, d.y, d.z); _e.set(d.spin * d.life, d.spin * 0.7 * d.life, 0); _q.setFromEuler(_e);
-        _s.setScalar(d.size * (0.35 + k * 0.65));
+        _p.set(d.x, d.y, d.z); _e.set(d.spin * d.life, d.spin * 0.7 * d.life, d.spin); _q.setFromEuler(_e);
+        _s.setScalar(d.size * Math.min(1, k * 4));
         _m.compose(_p, _q, _s); debrisMesh.setMatrixAt(i, _m);
       }
       debrisMesh.instanceMatrix.needsUpdate = true;
@@ -77,7 +104,7 @@ export function createFx(scene) {
         const k = Math.max(0, d.life / d.max);
         d.sprite.position.x += d.vx * dt; d.sprite.position.y += d.vy * dt;
         d.sprite.scale.addScalar(d.grow * dt);
-        d.sprite.material.opacity = k * 0.42;
+        d.sprite.material.opacity = k * k * 0.5;
       }
       shake.amp *= Math.exp(-dt * 14);
       if (shake.amp < 0.001) shake.amp = 0;

@@ -1,9 +1,10 @@
 // Boot, the frame loop, saving, and the wiring between the simulation and everything that shows it.
 
-import { WORLD, SAVE_KEY, START } from './game/config.js';
+import { WORLD, SAVE_KEY, START, FLOW } from './game/config.js';
 import { M } from './game/materials.js';
 import { newState, serialize, deserialize } from './game/state.js';
-import { openManway } from './game/worldgen.js';
+import { generate, openManway } from './game/worldgen.js';
+import { offerLots } from './game/lots.js';
 import { createSim } from './game/sim.js';
 import { buy } from './game/economy.js';
 import { fillOrder } from './game/orders.js';
@@ -12,6 +13,7 @@ import { advanceStory, recordCurio } from './game/story.js';
 import { globalTemp, freeze01 } from './game/climate.js';
 import { loadAssets } from './render/assets.js';
 import { createView } from './render/view.js';
+import { createPace } from './render/pace.js';
 import { createInput } from './input/input.js';
 import { createAudio } from './audio/audio.js';
 import { createUi } from './ui/ui.js';
@@ -109,8 +111,9 @@ async function boot() {
 
   const actions = {
     start() { audio.ui(); start(); },
-    newDig() {
-      Object.assign(state, newState());
+    offers: () => offerLots(Math.random, state.terms).map((lot) => ({ ...lot, cells: generate(lot.seed, lot.terms) })),
+    newDig(lot) {
+      Object.assign(state, newState(lot.seed, lot.terms));
       state.funding = allowance(career);            // the field allowance a service record has earned
       sim.reset(); ui.reset(); view.markDirty();
       audio.ui(); start(); save();
@@ -169,12 +172,17 @@ async function boot() {
     tellStory();
   }
 
+  // a machine that cannot keep up is given a smaller picture, not a slower game
+  const pace = createPace();
+
   let last = performance.now(), acc = 0, raf = 0, simMs = 0;
   function frame(now) {
     raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const ms = now - last, dt = Math.min(0.1, ms / 1000);
     last = now;
     if (!paused) {
+      const scale = pace(ms);
+      if (scale) view.setQuality(scale);
       acc += dt;
       const events = [];
       while (acc >= STEP) {
@@ -195,7 +203,7 @@ async function boot() {
     // the end of the cold start is heard from the surface, where it is seen from
     const above = rt.mode === 'reveal' && rt.revealKey === 'start' && rt.revealT >= START.cut_s;
     const depth01 = above ? 0 : Math.max(0, Math.min(1, (rt.py + 1) / 6));
-    audio.mix(depth01, freeze01(globalTemp(state)), above ? 'camp' : rt.mode);
+    audio.mix(depth01, freeze01(globalTemp(state)), above ? 'camp' : rt.mode, rt.py, rt.run >= FLOW.overtime);
   }
 
   // Away from the tab: stop drawing, stop the clock, keep the save current.
@@ -309,7 +317,7 @@ async function boot() {
     foundry() {
       stage(-1, () => {
         below(); state.maxDepth = WORLD.coreRow; Object.assign(state.flags, { core: true, report3Seen: true });
-        Object.assign(state.stores, { nickelBar: 12, steel: 17, tungstenBar: 5, nickel: 3 }); state.funding = 3400;
+        Object.assign(state.stores, { nickelBar: 12, steel: 15, tungstenBar: 5, nickel: 3 }); state.funding = 3400;
       });
       sim.openCamp();
     },

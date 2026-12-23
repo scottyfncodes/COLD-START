@@ -60,6 +60,26 @@ export const HAZARD = {
   close_call_pay: 15,      // hazard pay when a boulder lands in the next cell and misses
 };
 
+// Rhythm. Rock broken without a break builds a run: the swing quickens, and past a point the Bureau's
+// own overtime rules apply. Standing about ends it. So does hitting something the tool cannot cut.
+export const FLOW = {
+  window_s: 1.7,           // how long a run survives without a hit landing
+  full: 12,                // blocks to top speed
+  haste: 0.6,              // how much quicker the swing is by then
+  overtime: 8,             // blocks before overtime starts
+  overtime_pay: 0.5,       // and what it adds to the royalty on every piece of ore, paid on the spot
+};
+
+// Drop with the tool held down and all of the fall goes into the rock.
+export const PLUNGE = {
+  min_m: 2,                // shorter drops are just landing
+  max_m: 9,                // and longer ones are no better than this
+  per_m: 2.2,              // strikes' worth of damage in every metre fallen
+};
+
+// Dig out every last piece of a vein and Assay pays for it again.
+export const VEIN = { min: 3, factor: 1 };
+
 export const ECONOMY = {
   // funding per new metre of depth, by zone: [fromRow, perMetre]
   depthPay: [[0, 10], [45, 20], [84, 30], [128, 45], [179, 60], [238, 80], [268, 100]],

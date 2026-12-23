@@ -1,10 +1,11 @@
 // Seeded generation of the lease: a 7 m wide column from the surface, through the return line and the
 // supply line, to the core.
-// Pure: no rendering, no storage. generate(seed) always returns the same cells for the same seed.
+// Pure: no rendering, no storage. generate(seed, terms) always returns the same cells for the same two.
 
 import { WORLD, MANTLE } from './config.js';
-import { M, hostOf } from './materials.js';
+import { M, hostOf, isOre } from './materials.js';
 import { mulberry32, noise2 } from './rng.js';
+import { TERMS } from './lots.js';
 
 const { width: W, rows: H } = WORLD;
 const idx = (x, y) => y * W + x;
@@ -145,7 +146,27 @@ export function openManway(cells) {
   for (let y = WORLD.valveRow; y < WORLD.mantleRow; y++) cells[idx(WORLD.manX, y)] = M.AIR;
 }
 
-export function generate(seed) {
+// What a lot's terms do to the ground, on top of the lease its seed would have been. From a stream of its
+// own, and never in the mantle: melt is laid out with walls round it, and nothing is to open them.
+function applyTerms(cells, seed, terms) {
+  const rnd = mulberry32(seed ^ 0x3c6ef372);
+  const crust = [[14, 43], [50, 76], [88, 116]], deep = [[WORLD.deepRow + 5, WORLD.sill[0] - 3], [WORLD.sill[1] + 3, WORLD.valveRow - 3]];
+  if (terms.extraCaves) {
+    // ore and finds are left standing in the caves: the lease still has to add up
+    const before = cells.slice(), keep = (m) => m === M.CURIO || m === M.VOLATILE || isOre(m);
+    for (const [a, b] of [...crust, ...deep]) for (let i = 0; i < Math.round((b - a) / 3.2); i++) cave(cells, rnd, a, b);
+    for (let i = 0; i < cells.length; i++) if (keep(before[i])) cells[i] = before[i];
+  }
+  if (terms.extraOre) {
+    for (const [a, b] of crust) for (const [ore, n] of [[M.COAL, 3], [M.IRON, 4], [M.COPPER, a < 30 ? 1 : 4]]) for (let i = 0; i < n; i++) vein(cells, rnd, ore, Math.max(a, ore === M.COPPER ? 30 : 0), b, 6);
+    for (const [a, b] of deep) for (const [ore, n] of [[M.TUNGSTEN, 3], [M.COPPER, 2], [M.IRON, 2]]) for (let i = 0; i < n; i++) vein(cells, rnd, ore, a, b, 6);
+  }
+  if (terms.extraBoulders) for (const [a, b] of [...crust, ...deep]) for (let i = 0; i < 10; i++) boulder(cells, rnd, a, b);
+  // nothing starts out hanging in the air
+  for (let y = 1; y < WORLD.coreRow - 1; y++) for (let x = 0; x < W; x++) if (cells[idx(x, y)] === M.BOULDER && cells[idx(x, y + 1)] === M.AIR) cells[idx(x, y)] = hostOf(y);
+}
+
+export function generate(seed, termsId = 'standard') {
   const cells = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) cells[idx(x, y)] = baseCell(x, y, seed);
   const rnd = mulberry32(seed ^ 0x51ed270b);
@@ -209,6 +230,7 @@ export function generate(seed) {
   for (let y = WORLD.deepRow; y < WORLD.coreRow - 1; y++) {
     for (let x = 0; x < W; x++) if (cells[idx(x, y)] === M.BOULDER && cells[idx(x, y + 1)] === M.AIR) cells[idx(x, y)] = hostOf(y);
   }
+  if (termsId !== 'standard') applyTerms(cells, seed, TERMS[termsId]);
   return cells;
 }
 
