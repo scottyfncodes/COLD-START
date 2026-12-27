@@ -10,6 +10,7 @@ import { createFx } from './fx.js';
 import { createSurface } from './surface.js';
 import { createAnomaly } from './anomaly.js';
 import { createRig } from './rig.js';
+import { createGlow } from './glow.js';
 
 const W = WORLD.width;
 const FOV = 38;
@@ -28,10 +29,11 @@ export function createView(canvas, assets, sim) {
 
   if (assets.skyCube) { scene.environment = assets.skyCube; scene.environmentIntensity = 0.35; }
 
-  const fx = createFx(scene);
+  const glow = createGlow(renderer, scene);
+  const fx = createFx(scene, glow.alight);
   const rig = createRig(scene);
   const surface = createSurface(scene, assets, fx, rig);
-  const blocks = createBlocks(renderer, scene, assets, state);
+  const blocks = createBlocks(renderer, scene, assets, state, glow.alight);
   const digger = createDigger(scene);
   const anomaly = createAnomaly(scene, rig);
 
@@ -73,6 +75,7 @@ export function createView(canvas, assets, sim) {
     const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * quality);
     renderer.setSize(w, h, false);
+    glow.resize();
     cam.aspect = w / h;
     camera.aspect = cam.aspect;
     camera.updateProjectionMatrix();
@@ -244,7 +247,7 @@ export function createView(canvas, assets, sim) {
     // there is nothing to wait for, and they are built as they are first drawn.
     precompile() {
       if (!renderer.extensions.has('KHR_parallel_shader_compile')) return null;
-      return Promise.race([renderer.compileAsync(scene, camera), new Promise((ok) => setTimeout(ok, 8000))]);
+      return Promise.race([Promise.all([renderer.compileAsync(scene, camera), glow.precompile(camera)]), new Promise((ok) => setTimeout(ok, 8000))]);
     },
     setQuality(q) { quality = q; resize(); },
     markDirty() { blocks.markDirty(); },
@@ -312,6 +315,8 @@ export function createView(canvas, assets, sim) {
         if (energyT >= life) { energyT = -1; energy.visible = false; }
       }
 
+      // underground, while something in view is alight, and not on a machine that is already short of time
+      glow.render(camera, under && quality === 1 && (blocks.strata.alight || fx.alight) ? Math.min(1, depth01 * 2) : 0);
       renderer.render(scene, camera);
     },
   };

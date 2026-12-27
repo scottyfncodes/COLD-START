@@ -344,6 +344,40 @@ test('arriving somewhere new does not rebuild every material on screen', async (
   await context.close();
 });
 
+test('the glow is drawn while something underground is alight, and costs nothing anywhere else', async () => {
+  const context = await browser.newContext({ viewport: PHONE, hasTouch: true });
+  opened.add(context);
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    // draws that go into a picture of their own rather than to the screen
+    window.__aside = 0;
+    const P = WebGL2RenderingContext.prototype;
+    for (const n of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const f = P[n]; P[n] = function (...a) { if (this.getParameter(this.DRAW_FRAMEBUFFER_BINDING)) window.__aside++; return f.apply(this, a); }; }
+    // The renderer under test is slow enough for the game to give it a smaller picture, which has no glow.
+    // Told that every frame is a sixtieth of a second, it keeps the full one.
+    let clock = 0;
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (f) => raf(() => f(clock += 1000 / 60));
+    performance.now = () => clock;
+  });
+  await page.goto(base);
+  await ready(page);
+  await page.click('#btn-start');
+  const aside = async (scene) => {
+    await page.evaluate((s) => window.__game.debug.scene(s), scene);
+    return page.evaluate(async () => {
+      const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise((ok) => requestAnimationFrame(ok)); };
+      await frames(60);                            // long enough for sparks thrown in the last place to burn out
+      const from = window.__aside; await frames(3); return window.__aside - from;
+    });
+  };
+  assert.equal(await aside('works'), 0, 'nothing is drawn aside at the camp');
+  assert.equal(await aside('dig'), 0, 'nor in cold rock near the surface');
+  assert.ok(await aside('melt') > 0, 'melt in view glows');
+  assert.equal(await aside('dig'), 0, 'and the work stops when it is left behind');
+  await context.close();
+});
+
 // Where two screenshots differ, for the failure message.
 const where = (page, a, b) => page.evaluate(async (shots) => {
   const [p, q] = await Promise.all(shots.map(async (s) => {

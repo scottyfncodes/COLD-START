@@ -18,6 +18,7 @@ const W = WORLD.width, ROWS = WORLD.coreRow;
 const S = 8, GX = W + 2, FW = GX * S, FH = ROWS * S;           // the field: one metre of margin either side
 const LS = 4, LW = GX * LS, LROWS = 64, LH = LROWS * LS;        // the light window: 64 m of it, following the camera
 const LIGHT_MAX = 4;
+const HOT_ROW = 92;                                              // basalt starts to glow between its columns from here down
 
 // ---- grain ----
 
@@ -200,7 +201,7 @@ void rock(int m, vec2 p, float row, vec4 g1, vec4 g2, float micro, out vec3 alb,
     alb = mix(A, B, clamp(0.2 + v.b * 0.75 + g2.a * 0.25 - ves * 0.4, 0.0, 1.0)); alb = mix(alb, C, smoothstep(0.75, 1.0, g2.r + g2.a * 0.3) * 0.5);
     alb *= mix(0.35, 1.0, seam);
     h = seam * 0.9 + g2.a * 0.25 - ves * 0.3; facet = vec2((hash(v.b * 9.0) - 0.5) * 1.1, 0.0);
-    float warm = smoothstep(92.0, 119.0, row) * step(row, 125.0) + step(125.0, row) * 0.8;
+    float warm = smoothstep(${HOT_ROW}.0, 119.0, row) * step(row, 125.0) + step(125.0, row) * 0.8;
     float glow = smoothstep(0.075, 0.0, v.g) * smoothstep(0.42, 0.7, g1.r + 0.12 * sin(uTime * 0.7 + p.y * 0.8));
     emi = vec3(1.0, 0.22, 0.03) * glow * warm * 1.1;
   } else if (k == 5) {                            // crystal: big flat facets
@@ -218,6 +219,16 @@ void rock(int m, vec2 p, float row, vec4 g1, vec4 g2, float micro, out vec3 alb,
   alb *= 0.72 + 0.56 * micro;
 }
 
+// Melt: plates of skin riding on it, thin where it moves, with the heat showing between them.
+vec3 molten(vec2 p, float fl, vec4 g1, vec4 g2, out float skin){
+  vec2 mp = p + (vec2(g1.r, g2.r) - 0.5) * 0.7 + vec2(0.0, uTime * 0.05);
+  vec4 c1 = grain(mp * 0.10, 0.10), c2 = grain(mp * 0.33 + vec2(uTime * 0.01, 0.0), 0.33);
+  skin = smoothstep(0.03, 0.22, c1.g + (c2.r - 0.5) * 0.28) * smoothstep(0.02, 0.30, fl + (g2.r - 0.5) * 0.3);
+  vec3 lava = mix(vec3(2.9, 0.82, 0.07), vec3(0.30, 0.022, 0.004), skin * (0.72 + 0.28 * c1.b));
+  lava += vec3(1.5, 0.30, 0.02) * smoothstep(0.62, 0.80, c2.r + 0.1 * sin(uTime * 1.3 + c1.b * 20.0)) * 0.6;
+  return lava + vec3(1.9, 0.75, 0.10) * smoothstep(0.13, 0.0, fl);
+}
+
 void main(){
   vec2 p = vP.xy;
   float row = -p.y, out01 = max(0.0, abs(p.x) - HALF);
@@ -233,6 +244,9 @@ void main(){
   vec2 gr = vec2(texture2D(uField, fuv + vec2(e.x, 0.0)).r - texture2D(uField, fuv - vec2(e.x, 0.0)).r,
                  texture2D(uField, fuv - vec2(0.0, e.y)).r - texture2D(uField, fuv + vec2(0.0, e.y)).r);
   float seen = max(smoothstep(0.25, 0.75, f.a + (g2.a - 0.5) * 0.25), uShow);
+#ifdef ALIGHT
+  if (seen < 0.01 || out01 > 8.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+#endif
   // most of the picture is rock nobody has surveyed, in the dark: it costs next to nothing
   vec3 L = lightAt(p);
   if (seen < 0.01 && uDay < 0.02 && f.b < 0.02 && max(L.r, L.b) < 0.004) {
@@ -316,6 +330,14 @@ void main(){
     }
   }
 
+#ifdef ALIGHT
+  // glow.js wants only what gives out light of its own, and only the part of it that is really burning
+  float melt = f.b - 0.5 + (g2.r - 0.47) * 0.16, skin, hit = length(p - uTool.xy);
+  vec3 own = emi * mix(1.0, 0.3, hole);
+  if (f.b > 0.02 && row >= 128.0) own = mix(own, molten(p, melt, g1, g2, skin), smoothstep(-0.03, 0.05, melt));
+  own += uToolColor * uTool.z * exp(-hit * hit * 26.0) * 1.6;
+  gl_FragColor = vec4(max(own * seen - 0.3, 0.0), 1.0);
+#else
   // relief
   vec2 dp = vec2(max(abs(dFdx(p.x)), 1e-5), max(abs(dFdy(p.y)), 1e-5));
   vec2 slope = clamp(vec2(dFdx(h) * sign(dFdx(p.x)), dFdy(h) * sign(dFdy(p.y))) / dp * 0.055, -0.9, 0.9);
@@ -380,15 +402,8 @@ void main(){
       water += vec3(0.5, 0.85, 0.95) * smoothstep(0.07, 0.0, abs(fl - 0.02)) * (0.10 + dot(L, vec3(0.3)));
       col = mix(col, water, wet * 0.94);
     } else {
-      float hot = smoothstep(-0.03, 0.05, fl);
-      vec2 mp = p + (vec2(g1.r, g2.r) - 0.5) * 0.7 + vec2(0.0, uTime * 0.05);
-      vec4 c1 = grain(mp * 0.10, 0.10), c2 = grain(mp * 0.33 + vec2(uTime * 0.01, 0.0), 0.33);
-      // plates of skin riding on it, thin where it moves, with the heat showing between them
-      float skin = smoothstep(0.03, 0.22, c1.g + (c2.r - 0.5) * 0.28) * smoothstep(0.02, 0.30, fl + (g2.r - 0.5) * 0.3);
-      vec3 lava = mix(vec3(2.9, 0.82, 0.07), vec3(0.30, 0.022, 0.004), skin * (0.72 + 0.28 * c1.b));
-      lava += vec3(1.5, 0.30, 0.02) * smoothstep(0.62, 0.80, c2.r + 0.1 * sin(uTime * 1.3 + c1.b * 20.0)) * 0.6;
-      lava += vec3(1.9, 0.75, 0.10) * smoothstep(0.13, 0.0, fl);
-      float crust = skin;
+      float hot = smoothstep(-0.03, 0.05, fl), crust;
+      vec3 lava = molten(p, fl, g1, g2, crust);
       // unsurveyed, it is only a dull ember in the dark: enough to know not to dig there
       col = mix(col, mix(vec3(0.16, 0.022, 0.003) * (1.3 - crust), lava, seen), hot);
     }
@@ -407,9 +422,10 @@ void main(){
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+#endif
 }`;
 
-export function createStrata(renderer, scene, assets, state, relics) {
+export function createStrata(renderer, scene, assets, state, relics, alight) {
   const noise = noiseTexture();
   const field = new Uint8Array(FW * FH * 4), target = new Uint8Array(FW * FH * 4), live = new Float32Array(FW * FH * 4);
   const fieldTex = new THREE.DataTexture(field, FW, FH, THREE.RGBAFormat);
@@ -444,6 +460,10 @@ export function createStrata(renderer, scene, assets, state, relics) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(300, ROWS), mat);
   mesh.position.set(0, -ROWS / 2, 0.5); mesh.renderOrder = -5; mesh.frustumCulled = false;
   scene.add(mesh);
+  // the same cut with everything but its own light left out, for the glow round it
+  const own = new THREE.Mesh(mesh.geometry, new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { ALIGHT: 1 }, depthWrite: false, depthTest: false, toneMapped: false }));
+  own.position.copy(mesh.position); own.renderOrder = -5; own.frustumCulled = false;
+  alight.add(own);
 
   // ---- the field ----
   let carve = null;                      // the cell being worked: { i, p, dx, dy }
@@ -552,7 +572,7 @@ export function createStrata(renderer, scene, assets, state, relics) {
   // ---- light ----
   const glow = new Float32Array(LW * LH * 3), glowSrc = [];
   const clearOf = new Float32Array(GX * (LROWS + 2));        // 1 where light passes, 0 where rock stops it
-  let lightTop = 0, glowT = 0;
+  let lightTop = 0, glowT = 0, burning = false;      // burning: melt, a seam or hot basalt is in view
   const cellOpen = (x, row) => {
     if (row < 0) return 1;
     if (x < 0 || x >= W || row >= ROWS) return 0;
@@ -563,6 +583,7 @@ export function createStrata(renderer, scene, assets, state, relics) {
   // Glow: each source is stamped, then swept across the window four ways, losing a little in air and a lot in rock.
   function spreadGlow(y0, y1) {
     glow.fill(0);
+    burning = lightTop + y1 / LS > HOT_ROW;
     for (let y = y0; y < y1; y++) {
       const row = lightTop + ((y / LS) | 0);
       for (let x = LS; x < LW - LS; x++) {
@@ -571,8 +592,8 @@ export function createStrata(renderer, scene, assets, state, relics) {
         const i = row * W + cx, m = state.cells[i];
         if (!state.seen[i]) continue;
         const o = (y * LW + x) * 3;
-        if (m === M.MELT) { glow[o] = 2.3; glow[o + 1] = 0.62; glow[o + 2] = 0.07; }
-        else if (m === M.VOLATILE) { glow[o] = 0.62; glow[o + 1] = 0.2; glow[o + 2] = 0.03; }
+        if (m === M.MELT) { glow[o] = 2.3; glow[o + 1] = 0.62; glow[o + 2] = 0.07; burning = true; }
+        else if (m === M.VOLATILE) { glow[o] = 0.62; glow[o + 1] = 0.2; glow[o + 2] = 0.03; burning = true; }
         else if (m === M.TUNGSTEN) { glow[o] = 0.09; glow[o + 1] = 0.14; glow[o + 2] = 0.36; }
         else if (m === M.NICKEL) { glow[o] = 0.30; glow[o + 1] = 0.20; glow[o + 2] = 0.03; }
         else if (m === M.CURIO) { glow[o] = 0.50; glow[o + 1] = 0.40; glow[o + 2] = 0.24; }
@@ -654,6 +675,7 @@ export function createStrata(renderer, scene, assets, state, relics) {
 
   return {
     mesh, uniforms, sample, glowSrc,
+    get alight() { return burning || uniforms.uTool.value.z > 0.05; },
     markDirty() { dirtyGlow = true; },
     // work: the cell being dug, how far through it is and which side the tool is on; null when nothing is
     setCarve(work) {

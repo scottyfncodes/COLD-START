@@ -8,11 +8,17 @@ import { softDot } from './textures.js';
 const DEBRIS = 260, DUST = 40, MOTES = 90;
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _c = new THREE.Color();
 
-export function createFx(scene) {
+export function createFx(scene, alight) {
   const debrisMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.085, 0).scale(1, 0.72, 0.85), new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true }), DEBRIS);
   debrisMesh.frustumCulled = false; debrisMesh.count = DEBRIS;
   debrisMesh.setColorAt(0, _c.set('#fff'));
   scene.add(debrisMesh);
+  // what glows is not a chip but a spark: a streak as long as it is fast, drawn once in the picture and once in the glow
+  const sparkMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.034, 0), new THREE.MeshBasicMaterial(), DEBRIS);
+  sparkMesh.setColorAt(0, _c.set('#fff')); sparkMesh.frustumCulled = false; sparkMesh.count = 0;
+  const sparkGlow = new THREE.InstancedMesh(sparkMesh.geometry, new THREE.MeshBasicMaterial({ toneMapped: false }), DEBRIS);
+  sparkGlow.instanceMatrix = sparkMesh.instanceMatrix; sparkGlow.instanceColor = sparkMesh.instanceColor; sparkGlow.frustumCulled = false; sparkGlow.count = 0;
+  scene.add(sparkMesh); alight.add(sparkGlow);
   const debris = Array.from({ length: DEBRIS }, () => ({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, size: 1, glow: false }));
   let nextDebris = 0;
 
@@ -44,9 +50,9 @@ export function createFx(scene) {
       d.spin = (Math.random() - 0.5) * 20; d.size = size * (0.5 + Math.random() * 0.9); d.glow = glow;
       _c.set(color);
       if (glow) _c.multiplyScalar(3); else _c.multiplyScalar(0.75 + Math.random() * 0.5);
-      debrisMesh.setColorAt(di, _c);
+      (glow ? sparkMesh : debrisMesh).setColorAt(di, _c);
     }
-    debrisMesh.instanceColor.needsUpdate = true;
+    (glow ? sparkMesh : debrisMesh).instanceColor.needsUpdate = true;
   }
 
   function puff(x, y, color, count = 3, scale = 1, z = 0.7) {
@@ -64,6 +70,7 @@ export function createFx(scene) {
   return {
     shake,
     chips, puff,
+    get alight() { return sparkMesh.count > 0; },
     kick(amount) { shake.amp = Math.max(shake.amp, amount); },
     // Motes drift about the digger, and only show where there is light to show them in.
     drift(dt, time, x, y, light) {
@@ -83,9 +90,11 @@ export function createFx(scene) {
     },
     // solid(x, row): is that metre rock? Debris that meets it bounces, and most of it ends up on the floor.
     update(dt, solid) {
+      let sparks = 0;
       for (let i = 0; i < DEBRIS; i++) {
         const d = debris[i];
-        if (d.life <= 0) { _m.makeScale(0, 0, 0); debrisMesh.setMatrixAt(i, _m); continue; }
+        _m.makeScale(0, 0, 0); debrisMesh.setMatrixAt(i, _m); sparkMesh.setMatrixAt(i, _m);
+        if (d.life <= 0) continue;
         d.life -= dt;
         d.vy -= 22 * dt;
         d.z += d.vz * dt; if (d.z > 1.4) d.vz = 0;
@@ -93,11 +102,20 @@ export function createFx(scene) {
         if (!was && solid(nx, d.y)) d.vx *= -0.45; else d.x = nx;
         if (!was && solid(d.x, ny)) { d.vy *= -0.38; d.vx *= 0.7; d.spin *= 0.6; } else d.y = ny;
         const k = Math.max(0, d.life / d.max);
-        _p.set(d.x, d.y, d.z); _e.set(d.spin * d.life, d.spin * 0.7 * d.life, d.spin); _q.setFromEuler(_e);
+        _p.set(d.x, d.y, d.z);
+        if (d.glow) {
+          const w = Math.min(1, k * 2.2) * (0.5 + d.size);
+          _e.set(0, 0, Math.atan2(d.vy, d.vx)); _s.set(w + Math.hypot(d.vx, d.vy) * 0.5 * Math.min(1, k * 2.2), w * 0.55, w * 0.55);
+          _m.compose(_p, _q.setFromEuler(_e), _s); sparkMesh.setMatrixAt(i, _m); sparks = i + 1;
+          continue;
+        }
+        _e.set(d.spin * d.life, d.spin * 0.7 * d.life, d.spin); _q.setFromEuler(_e);
         _s.setScalar(d.size * Math.min(1, k * 4));
         _m.compose(_p, _q, _s); debrisMesh.setMatrixAt(i, _m);
       }
       debrisMesh.instanceMatrix.needsUpdate = true;
+      if (sparks || sparkMesh.count) sparkMesh.instanceMatrix.needsUpdate = true;
+      sparkMesh.count = sparkGlow.count = sparks;
       for (const d of dust) {
         if (d.life <= 0) { if (d.sprite.visible) d.sprite.visible = false; continue; }
         d.life -= dt;

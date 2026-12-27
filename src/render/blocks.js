@@ -43,10 +43,10 @@ function findGeometry() {
   ]);
 }
 
-export function createBlocks(renderer, scene, assets, state) {
+export function createBlocks(renderer, scene, assets, state, alight) {
   const group = new THREE.Group();
   scene.add(group);
-  const strata = createStrata(renderer, scene, assets, state, createRelics());
+  const strata = createStrata(renderer, scene, assets, state, createRelics(), alight);
 
   // The rock leaves no depth, so that what stands in the tunnels can be drawn over it. This does: it
   // keeps the sea and the far island from showing through the ground.
