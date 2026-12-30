@@ -13,7 +13,7 @@ import { advanceStory, recordCurio, recordCommendations } from './game/story.js'
 import { globalTemp, freeze01 } from './game/climate.js';
 import { loadAssets } from './render/assets.js';
 import { createView } from './render/view.js';
-import { createPace } from './render/pace.js';
+import { createPace, createStride } from './render/pace.js';
 import { createInput } from './input/input.js';
 import { createAudio } from './audio/audio.js';
 import { createUi } from './ui/ui.js';
@@ -170,12 +170,12 @@ async function boot() {
   }
 
   // a machine that cannot keep up is given a smaller picture, not a slower game
-  const pace = createPace();
+  const pace = createPace(), stride = createStride();
 
   let last = performance.now(), acc = 0, raf = 0, simMs = 0;
   function frame(now) {
     raf = requestAnimationFrame(frame);
-    const ms = now - last, dt = Math.min(0.1, ms / 1000);
+    const ms = now - last, dt = stride(ms);
     last = now;
     if (!paused) {
       const scale = pace(ms);
