@@ -151,7 +151,7 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 .objective { position: absolute; top: calc(var(--s-3) + var(--safe-t) + 58px); left: calc(var(--s-2) + var(--safe-l)); max-width: min(560px, calc(100% - 2 * var(--s-2))); min-height: 44px; padding: 0 var(--s-2); border: 0; background: none; text-align: left; display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 0 var(--s-2); cursor: pointer; }
 .objective::before { content: ""; flex: 0 0 auto; width: 8px; height: 8px; background: var(--primary); transform: rotate(45deg); margin: 0 2px; }
 .objective strong { font-family: var(--display); font-weight: 700; font-size: 17px; line-height: 1.15; letter-spacing: 0.05em; text-transform: uppercase; text-shadow: 0 1px 6px rgba(5, 8, 11, 0.9); }
-.objective .memo { flex: 1 0 100%; padding-left: 20px; font-size: 12px; color: #c6d0d3; overflow: hidden; max-height: 0; opacity: 0; transition: max-height 260ms ease, opacity 200ms; text-shadow: 0 1px 5px rgba(5, 8, 11, 1), 0 0 2px rgba(5, 8, 11, 1); }
+.objective .memo { flex: 1 0 100%; padding-left: 20px; padding-right: max(0px, calc(100% - 20px - 45ch)); font-size: 12px; color: #c6d0d3; overflow: hidden; max-height: 0; opacity: 0; transition: max-height 260ms ease, opacity 200ms; text-shadow: 0 1px 5px rgba(5, 8, 11, 1), 0 0 2px rgba(5, 8, 11, 1); }
 .objective.open .memo { max-height: 72px; opacity: 1; }
 .objective.changed strong { animation: flag 900ms ease-out; }
 @keyframes flag { 0% { color: var(--primary); } }

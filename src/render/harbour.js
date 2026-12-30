@@ -173,18 +173,20 @@ export function createHarbour(group, seaMat, fx, dot = softDot()) {
   snowman.position.set(2.75, 0, -2.2); snowman.rotation.y = -0.3; group.add(snowman);
 
   const uniforms = seaMat.uniforms;
+  // it is dusk when the page opens: the windows come on one after another (or are simply on)
+  const dusk = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 2.4;
 
   return {
     update(dt, time, state, freeze, warmth, groundColor) {
-      const t = townOf(state);
-      uniforms.uIce.value = t.ice; uniforms.uBroken.value = t.broken; uniforms.uTown.value = t.lights * (1 - t.spring * 0.9);
+      const t = townOf(state), lights = dusk ? t.lights * Math.min(1, Math.max(0, time - 0.4) / dusk) : t.lights;
+      uniforms.uIce.value = t.ice; uniforms.uBroken.value = t.broken; uniforms.uTown.value = lights * (1 - t.spring * 0.9);
       hillMat.color.copy(groundColor).multiplyScalar(0.86);
 
-      if (Math.abs(t.lights - lit) > 0.004) {
-        lit = t.lights;
+      if (Math.abs(lights - lit) > 0.004) {
+        lit = lights;
         const glow = haloGeo.attributes.color;
         for (let i = 0; i < panes.length; i++) {
-          const on = THREE.MathUtils.clamp((t.lights - rank[i]) * 14 + 0.5, 0, 1);
+          const on = THREE.MathUtils.clamp((lights - rank[i]) * 14 + 0.5, 0, 1);
           pane.setColorAt(i, c.set('#1b2530').lerp(tmpWarm, on));
           glow.setXYZ(i, on, on * 0.56, on * 0.2);
         }
