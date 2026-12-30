@@ -20,3 +20,17 @@ export function createPace() {
     return SHARP[sharp];
   };
 }
+
+// How much time the game plays for a frame. After a lone stall it is a tenth of a second at most, so nothing
+// lands on a player who could not see it coming. Where the frame before was as long, that is simply the pace,
+// and the time is played in full: the game does not run slow, and answers a control when it is pressed.
+const STALL_S = 0.1, LONGEST_S = 0.25;
+
+export function createStride() {
+  let before = 0;
+  return function stride(ms) {
+    const s = ms / 1000, most = Math.max(STALL_S, Math.min(LONGEST_S, before));
+    before = s;
+    return Math.min(s, most);
+  };
+}

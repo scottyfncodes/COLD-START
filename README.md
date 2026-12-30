@@ -40,8 +40,8 @@ There is no build step. The page is plain ES modules; three.js and the fonts are
 
 | Where | What |
 | --- | --- |
-| `src/game/` | The simulation, with no DOM and no rendering: world generation, digging, hazards, machines, economy, climate, story, saves. `sim.update(dt, input)` returns the events that happened. |
-| `src/render/` | three.js view of the simulation. `strata.js` draws the whole cut of rock as one surface: a baked field of what is solid, ore and liquid, a light grid, and one shader. Around it, the digger, the surface camp that freezes as the planet cools, effects. `glow.js` spreads light round what burns (melt, seams, the lance, sparks) from a quarter-size picture of only those things, so lit rock, the camp and notices stay crisp and a view with nothing alight pays nothing. |
+| `src/game/` | The simulation, with no DOM and no rendering: world generation, digging, hazards, machines, economy, climate, story, saves. `sim.update(dt, input)` returns the events that happened. `story.js` is what the radio says and `radio.js` is when. |
+| `src/render/` | three.js view of the simulation. `strata.js` draws the whole cut of rock as one surface: a baked field of what is solid, ore and liquid, a light grid, and one shader. Around it, the digger, the surface camp that freezes as the planet cools, effects. `harbour.js` is the town the camp looks out on: its lights, its ferry, its ice and its people, drawn from `src/game/town.js`, which works out how they are getting on from the lease as it stands. `glow.js` spreads light round what burns (melt, seams, the lance, sparks) from a quarter-size picture of only those things, so lit rock, the camp and notices stay crisp and a view with nothing alight pays nothing. |
 | `src/ui/`, `styles/` | Title, HUD, the requisitions sheet, reports. Reads the simulation; changes go through actions in `src/main.js`. |
 | `src/input/`, `src/audio/` | One-thumb stick and keyboard; WebAudio mix and synthesised strikes. |
 | `tools/playthrough.mjs` | A bot that plays the lease to the cold start through the real simulation: `node tools/playthrough.mjs [--tap \| --valve] [seed …]`. Used for tuning and by the tests. |

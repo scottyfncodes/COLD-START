@@ -36,7 +36,7 @@ export const CATALOGUE = [
   {
     id: 'furnace', form: '20-A', name: 'Furnace No. 1', kind: 'machine',
     desc: 'The crew call it Bessie. There is no crew.',
-    effect: 'Smelts iron ore into steel and copper ore into copper, on its own, while it has coal.',
+    effect: 'Turns iron ore to steel and copper ore to copper while it has coal. A full hopper burns hotter.',
     cost: { funding: 260 },
     visible: (s) => s.tool >= 1, owned: (s) => s.built.furnace,
     apply: (s) => { s.built.furnace = true; },

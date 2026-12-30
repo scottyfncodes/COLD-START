@@ -8,6 +8,7 @@ import { globalTemp, stageName, formatTemp, trend } from '../game/climate.js';
 import { cooled } from '../game/deep.js';
 import { visibleItems, canBuy, missing, RESOURCE_NAMES } from '../game/economy.js';
 import { objective, refusal } from '../game/story.js';
+import { createRadio } from '../game/radio.js';
 import { WORLD, START, FLOW } from '../game/config.js';
 import { TERMS } from '../game/lots.js';
 import { drawCore } from './coresample.js';
@@ -73,7 +74,8 @@ export function createUi({ sim, view, settings, career, actions }) {
 
   let shownFunding = state.funding, packSig = '', objSig = '', campSig = '', storesSig = '', logSig = '', recordSig = '';
   let tab = 'catalogue', menuOpen = false, introHint = false, objOpen = 0, railSig = '';
-  const radio = { queue: [], t: 0 };
+  const radio = createRadio();
+  let onAir = null;
   let hintT = 0, warnT = 0, titleT = 0, deepHint = false;
 
   // ---- hints and radio ----
@@ -81,17 +83,19 @@ export function createUi({ sim, view, settings, career, actions }) {
     setText(dom.hint, text);
     hintT = seconds;
   }
-  function say(entry) { radio.queue.push(entry); }
-  function nextRadio() {
-    const e = radio.queue.shift();
-    if (!e) { show(dom.radio, false); return; }
+  const say = (entry) => radio.say(entry);
+  function putOnAir(e) {
+    if (e === onAir) return;
+    onAir = e;
+    show(dom.radio, false);
+    if (!e) return;
     setText(dom['radio-from'], e.from); setText(dom['radio-text'], e.text);
     dom.radio.classList.toggle('find', e.kind === 'find');
-    dom.radio.hidden = true; void dom.radio.offsetWidth; dom.radio.hidden = false;      // replay the slide
-    radio.t = Math.min(9, 3.2 + e.text.length * 0.045);
+    void dom.radio.offsetWidth; show(dom.radio, true);      // replay the slide
     actions.sound('radio');
+    if (e.id === 'thaw') actions.sound('horn');             // it says so itself
   }
-  dom.radio.addEventListener('click', () => { radio.t = 0; });
+  dom.radio.addEventListener('click', () => radio.skip());
 
   // ---- pack pips ----
   function renderPack() {
@@ -122,17 +126,19 @@ export function createUi({ sim, view, settings, career, actions }) {
   }
   function renderStores() {
     const s = state.stores;
-    const rows = [[`§${state.funding}`, 'Funding'], [s.coal, 'Coal'], [s.iron, 'Iron ore'], [s.copper, 'Copper ore']];
+    const rows = [[s.coal, 'Coal'], [s.iron, 'Iron ore'], [s.copper, 'Copper ore']];
     const deep = state.tool >= 3;
     const mantle = state.built.valve;
     if (deep) rows.push([s.tungsten, 'Tungsten ore']);
     if (mantle) rows.push([s.nickel, 'Nickel ore']);
     if (state.built.furnace) {
-      rows.splice(1, 0, furnaceLine());                       // the furnace sits beside the money: it is what the stores are for
-      rows.push([s.steel, 'Steel'], [s.copperBar, 'Copper']);
-      if (deep) rows.push([s.tungstenBar, 'Tungsten']);
-      if (mantle) rows.push([s.nickelBar, 'Nickel']);
+      // what things are priced in, beside the money; then the furnace, and what it has left to work through
+      const bars = [[s.steel, 'Steel'], [s.copperBar, 'Copper']];
+      if (deep) bars.push([s.tungstenBar, 'Tungsten']);
+      if (mantle) bars.push([s.nickelBar, 'Nickel']);
+      rows.unshift(...bars, furnaceLine());
     }
+    rows.unshift([`§${state.funding}`, 'Funding']);
     if (state.charges) rows.push([state.charges, 'Charges']);
     if (deep) rows.push([state.relayStock, 'Relays']);
     const sig = JSON.stringify(rows);
@@ -145,21 +151,23 @@ export function createUi({ sim, view, settings, career, actions }) {
       dom.stores.append(box);
     }
   }
-  // The open purchase order heads the sheet: the one card that pays instead of costing.
+  // The open purchase order: the one card that pays instead of costing.
   const orderSig = () => { const o = currentOrder(state); return o ? `#${o.n}:${state.stores[o.item]}` : ''; };
-  function orderCard() {
+  function orderCard(next) {
     const o = currentOrder(state);
     if (!o) return null;
-    const ok = canFill(state), have = Math.min(state.stores[o.item], o.qty);
-    const card = el('article', ok ? 'item order ready' : 'item order');
+    // selling what the dig is waiting for is allowed, but not by accident
+    const short = next ? Math.max(0, (next.cost[o.item] || 0) - (state.stores[o.item] - o.qty)) : 0;
+    const ok = canFill(state), clash = ok && short > 0, have = Math.min(state.stores[o.item], o.qty);
+    const card = el('article', ok && !clash ? 'item order ready' : 'item order');
     const head = el('div');
     head.append(el('p', 'form', `PURCHASE ORDER No. ${o.n}`), el('h3', null, `${o.qty} ${o.name}`));
-    const btn = el('button', ok ? 'btn primary' : 'btn', 'Deliver');
+    const btn = el('button', ok && !clash ? 'btn primary' : 'btn', 'Deliver');
     btn.type = 'button'; btn.disabled = !ok;
     btn.addEventListener('click', () => actions.fillOrder());
     const costs = el('div', 'costs');
     costs.append(el('span', ok ? 'cost' : 'cost short', `${o.name} ${have}/${o.qty}`), el('span', 'cost', `Pays §${o.pay}`));
-    card.append(head, btn, el('p', 'effect', 'The Bureau buys from stores. The next order is larger and pays more.'), costs);
+    card.append(head, btn, el('p', 'effect', clash ? `Delivering this leaves the ${next.name.toLowerCase()} ${short} ${o.name.toLowerCase()} short.` : 'The Bureau buys from stores. The next order is larger and pays more.'), costs);
     return card;
   }
   function renderRecord() {
@@ -179,22 +187,24 @@ export function createUi({ sim, view, settings, career, actions }) {
     }
   }
   function renderCatalogue() {
-    const items = visibleItems(state);
-    const sig = items.map((it) => `${it.id}${it.owned(state) ? 'o' : ''}${canBuy(state, it) ? 'y' : ''}${JSON.stringify(missing(state, it))}`).join('|') + state.charges + state.relayStock + orderSig();
+    const items = visibleItems(state), wanted = objective(state).item;
+    const sig = items.map((it) => `${it.id}${it.owned(state) ? 'o' : ''}${canBuy(state, it) ? 'y' : ''}${JSON.stringify(missing(state, it))}`).join('|') + state.charges + state.relayStock + orderSig() + wanted;
     if (sig === campSig) return;
     campSig = sig;
     dom.catalogue.textContent = '';
-    const order = orderCard();
-    if (order) dom.catalogue.append(order);
-    // what the dig needs next is the newest thing on the sheet, so equipment lists newest first and supplies after it
+    // The sheet opens on what the dig is waiting for, then on what pays, then equipment newest first and supplies.
+    const next = items.find((it) => it.id === wanted && !it.owned(state)), order = orderCard(next);
     const unowned = items.filter((it) => !it.owned(state)), owned = items.filter((it) => it.owned(state));
     const open = [...unowned.filter((it) => it.kind !== 'consumable').reverse(), ...unowned.filter((it) => it.kind === 'consumable')];
-    for (const it of open) {
+    if (next) itemCard(next);
+    if (order) dom.catalogue.append(order);
+    open.filter((it) => it !== next).forEach(itemCard);
+    function itemCard(it) {
       const ok = canBuy(state, it), lack = missing(state, it);
       const card = el('article', ok ? 'item ready' : 'item');
       card.dataset.item = it.id;
       const head = el('div');
-      head.append(el('p', 'form', `FORM ${it.form}`), el('h3', null, it.name));
+      head.append(el('p', 'form', it === next ? `FORM ${it.form} · Needed next` : `FORM ${it.form}`), el('h3', null, it.name));
       const btn = el('button', ok ? 'btn primary' : 'btn', VERB[it.kind]);
       btn.type = 'button'; btn.disabled = !ok;
       if (it.available && !it.available(state)) btn.textContent = 'Full';
@@ -232,7 +242,7 @@ export function createUi({ sim, view, settings, career, actions }) {
   }
   dom['tab-record'].addEventListener('click', () => { actions.sound('ui'); setTab('record'); });
   dom['tab-catalogue'].addEventListener('click', () => { actions.sound('ui'); setTab('catalogue'); });
-  dom['tab-log'].addEventListener('click', () => { actions.sound('ui'); setTab('log'); });
+  dom['tab-log'].addEventListener('click', () => { actions.sound('ui'); radio.missed = 0; setTab('log'); });
   dom['btn-descend'].addEventListener('click', () => actions.descend());
 
   // ---- report ----
@@ -361,14 +371,14 @@ export function createUi({ sim, view, settings, career, actions }) {
         dom['title-record'].textContent = '';
         dom['title-record'].append(el('b', null, grade(career)), ` · ${n} of ${COMMENDATIONS.length} commendations`);
       }
-      show(dom.lots, false); radio.queue.length = 0; show(dom.radio, false); show(dom.hint, false);
+      show(dom.lots, false); radio.clear(); putOnAir(null); show(dom.hint, false);
       show(dom.title, true);
       dom.title.setAttribute('data-ready', '');
       dom['btn-start'].focus({ preventScroll: true });
     },
     reset() {
       shownFunding = state.funding; packSig = objSig = campSig = storesSig = logSig = recordSig = ''; introHint = false;
-      radio.queue.length = 0; radio.t = 0; hintT = 0; warnT = 0; deepHint = false; show(dom.radio, false);
+      radio.clear(); putOnAir(null); hintT = 0; warnT = 0; deepHint = false;
       railSig = ''; dom.floats.textContent = '';
     },
     menuOpen: () => menuOpen,
@@ -529,11 +539,9 @@ export function createUi({ sim, view, settings, career, actions }) {
       if (hintT > 0) { hintT -= dt; if (hintT <= 0) hintT = 0; }
       if (warnT > 0) warnT -= dt;
       show(dom.hint, hintT > 0 && playing);
-      const canTalk = playing || mode === 'descending' || mode === 'hoisting';
-      if (radio.t > 0) { radio.t -= dt; if (radio.t <= 0) { show(dom.radio, false); radio.t = -0.6; } }
-      else if (radio.t < 0) radio.t = Math.min(0, radio.t + dt);
-      else if (dt > 0 && canTalk && radio.queue.length) nextRadio();
-      if (!canTalk && radio.t > 0) { radio.t = 0; show(dom.radio, false); }
+      const place = camp ? 'camp' : playing || mode === 'descending' || mode === 'hoisting' ? 'dig' : null;
+      putOnAir(radio.step(dt, place));
+      dom['tab-log'].toggleAttribute('data-unread', radio.missed > 0);
       show(dom.objective, dom.radio.hidden);          // one message slot: the radio borrows the objective's place
     },
   };

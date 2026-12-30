@@ -279,6 +279,8 @@ export function createAudio(settings) {
           case 'heatWarn': burst({ type: 'bandpass', freq: 1400, q: 8, dur: 0.12, volume: 0.25, tone: e.level > 1 ? 1320 : 990, toneDur: 0.16, toneVol: 0.3 }); break;
           case 'closeCall': play('coin', { volume: 0.5, rate: 1.3 }); break;
           case 'bought': play('powerup', { volume: 0.55 }); break;
+          // the ferry, from across the water: two reeds not quite in tune, long and then short
+          case 'horn': for (const [delay, dur] of [[0.5, 1.5], [2.3, 0.8]]) { growl({ delay, dur, from: 98, to: 97, volume: 0.2, open: 420 }); growl({ delay, dur, from: 124, to: 123, volume: 0.12, open: 380 }); } break;
           case 'radio': burst({ type: 'bandpass', freq: 1800, q: 4, dur: 0.12, volume: 0.12 }); break;
           default: break;
         }

@@ -55,7 +55,13 @@ export const packCount = (s) => s.pack.coal + s.pack.iron + s.pack.copper + s.pa
 export const packCap = (s) => PACK_SIZES[s.packTier];
 export const lampRadius = (s) => LAMP_RADII[s.lampTier] * (termsOf(s).lamp || 1);
 export const royaltyOn = (s, item) => Math.round(ECONOMY.royalty[item] * (termsOf(s).royalty || 1));
-export const smeltTime = (s) => ECONOMY.smelt_s * (s.built.hearth ? ECONOMY.hearth_factor : 1);
+// Seconds an ingot. Once there is a real backlog the hopper draws better, and it burns hotter the more is
+// waiting: a big haul is worked through while you are still looking at it. A few pieces take their time.
+export const furnaceDraw = (s) => {
+  const waiting = Object.keys(SMELTS).reduce((n, k) => n + s.stores[k], 0);
+  return 1 + Math.max(0, Math.min(ECONOMY.draw_max, (waiting - ECONOMY.draw_from) / ECONOMY.draw_ore));
+};
+export const smeltTime = (s) => (ECONOMY.smelt_s * (s.built.hearth ? ECONOMY.hearth_factor : 1)) / furnaceDraw(s);
 
 function toBase64(bytes) {
   let bin = '';

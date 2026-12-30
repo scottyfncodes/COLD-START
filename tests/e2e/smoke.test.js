@@ -143,7 +143,10 @@ test('after Phase One the camp fills purchase orders and files a service record'
   await page.evaluate(() => window.__game.debug.scene('works'));
   await page.waitForSelector('#camp[data-open]');
   const before = (await game(page)).funding;
-  await page.click('#catalogue .item.order.ready .btn');
+  // the sheet opens on what the dig needs next, and says what an order would cost it
+  assert.equal(await page.getAttribute('#catalogue .item:first-child', 'data-item'), 'lance');
+  assert.match(await page.textContent('#catalogue .item.order .effect'), /leaves the thermal lance 1 copper short/);
+  await page.click('#catalogue .item.order .btn');
   await page.waitForFunction((f) => window.__game.funding > f, before);
   await page.click('#tab-record');
   await page.waitForSelector('#record .citation.earned');

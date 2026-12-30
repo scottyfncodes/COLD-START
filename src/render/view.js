@@ -14,6 +14,7 @@ import { createGlow } from './glow.js';
 
 const W = WORLD.width;
 const FOV = 38;
+const EYE_M = 4.3;                   // how high the camera stands at the surface: over the office roof, to the water
 const LEASE_VIEW = W + 1.3;          // metres of width the camera always keeps in frame underground
 
 export function createView(canvas, assets, sim) {
@@ -57,7 +58,7 @@ export function createView(canvas, assets, sim) {
     energyTex = tex; energy.material.map = tex; energy.material.needsUpdate = true;
   });
 
-  const cam = { x: 0, y: 2, dist: 24, lookY: 2, aspect: 1, halfH: 8 };
+  const cam = { x: 0, y: 2, dist: 24, lookY: 2, rise: 0, aspect: 1, halfH: 8 };
   const rockAt = (x, y) => y < 0 && sim.solidAt(Math.floor(x + W / 2), Math.floor(-y));
   let breathT = 1;
   let time = 0, quality = 1, wasEnding = false, startWas = -1;
@@ -179,12 +180,14 @@ export function createView(canvas, assets, sim) {
     const surfaceK = THREE.MathUtils.clamp(1 - (rt.py + 1) / 7, 0, 1);       // 1 at the surface, 0 by 6 m down
     const portrait = cam.aspect < 1;
 
-    let lookX = 0, lookY, dist, lift;
+    // rise: metres the camera stands above where it is pointed, taken out again by sliding the lens and not by
+    // tilting it. On a phone the camp is framed from under the ground, and without this there is no harbour.
+    let lookX = 0, lookY, dist, lift, rise = 0;
     // in overtime the picture leans in a little
     const follow = distanceFor(LEASE_VIEW) * (mode === 'playing' && rt.run >= FLOW.overtime ? 0.94 : 1);
     if (mode === 'title') {
       dist = distanceFor(portrait ? 12.5 : 22) * (portrait ? 1 : 0.92);
-      lookY = portrait ? 1.7 : 0.6; lift = 2.4;
+      lookY = portrait ? 3.5 : 1.4; lift = 2.4; rise = EYE_M - lookY - lift;
       lookX = Math.sin(time * 0.12) * 0.25 - (portrait ? 0 : 4.2);        // clear of the title, which stands on the left
     } else if (ending()) {
       // the camp, framed as the title has it: this is where the dig started. Then, slowly, in on the
@@ -220,6 +223,7 @@ export function createView(canvas, assets, sim) {
       // what is under the digger matters more than what is over them
       lookY = THREE.MathUtils.lerp(py - (portrait ? 1.9 : 1.2) + ahead - peer, surfaceY, surfaceK);
       lift = THREE.MathUtils.lerp(1.7, 2.4, surfaceK);
+      rise = (EYE_M - surfaceY - lift) * THREE.MathUtils.smoothstep(surfaceK, 0.4, 1);
       if (mode === 'camp' && !portrait) lookX = 3.2;        // leave room for the requisitions panel on the right
     }
 
@@ -228,12 +232,15 @@ export function createView(canvas, assets, sim) {
     const rate = snap ? 1 : 1 - Math.exp(-dt * (mode === 'hoisting' || mode === 'descending' ? 14 : mode === 'reveal' ? 3 : FEEL.camera_follow_per_s));
     cam.x += (lookX - cam.x) * rate;
     cam.lookY += (lookY - cam.lookY) * rate;
+    cam.rise += (rise - cam.rise) * rate;
     cam.dist += (dist - cam.dist) * (snap ? 1 : 1 - Math.exp(-dt * 4));
     cam.y = cam.lookY;
 
-    camera.position.set(cam.x + fx.shake.x, cam.lookY + lift + fx.shake.y, 0.5 + cam.dist);
-    camera.lookAt(cam.x + fx.shake.x, cam.lookY + fx.shake.y, 0.5);
+    camera.position.set(cam.x + fx.shake.x, cam.lookY + cam.rise + lift + fx.shake.y, 0.5 + cam.dist);
+    camera.lookAt(cam.x + fx.shake.x, cam.lookY + cam.rise + fx.shake.y, 0.5);
     cam.halfH = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * cam.dist;
+    if (Math.abs(cam.rise) > 0.002) camera.setViewOffset(cam.aspect, 1, 0, cam.rise / (2 * cam.halfH), cam.aspect, 1);
+    else if (camera.view?.enabled) camera.clearViewOffset();
     camera.far = 1400;
   }
 

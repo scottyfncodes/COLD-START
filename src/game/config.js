@@ -86,6 +86,9 @@ export const ECONOMY = {
   // the Bureau pays a royalty on every piece of ore that reaches the stores: funding never runs dry
   royalty: { coal: 4, iron: 6, copper: 10, tungsten: 18, nickel: 30 },
   smelt_s: 5,              // seconds per ingot
+  draw_from: 9,             // with more ore than this waiting, the furnace starts to burn hotter
+  draw_ore: 5,              // and every this much more adds its own speed again
+  draw_max: 2,              // up to three times as fast
   hearth_factor: 0.5,      // the second hearth halves it
   ingots_per_coal: 3,
   pump_row_s: 1.1,         // seconds to drain one row of the aquifer
@@ -138,6 +141,24 @@ export const CLIMATE = {
   mild_c: 9.0,             // above this the readout stops calling it chilly
   // stage n begins when the global mean falls below stages[n-1]
   stages: [2.6, 1.2, -0.4, -2.4],
+};
+
+// The harbour behind the camp. The lines the radio reads out about it (see story.js) happen at these moments.
+export const TOWN = {
+  // how far the ice has got from the shore, by global mean: [°C, metres]
+  ice: [[2.6, 0], [1.2, 9], [0, 15], [-0.4, 90]],
+  lane_m: 17,              // where the ferry runs
+  skate_m: 80,             // ice this wide is ice people will go out on
+  skaters: 7,
+  queue: 9,                // people at the radiator, once there is a radiator
+  queue_s: 7,              // seconds between arrivals
+  crowd: 16,               // people who come up to the camp when the planet starts
+  crowd_s: 0.3,            // seconds between those
+  leaves_s: 8.5,           // and one person goes the other way: when, after the start, and for how long they are in sight
+  leaving_s: 17,
+  break_after_s: 50,       // the valve opens; the ice holds this long
+  break_s: 25,             // and then takes this long to come apart
+  lights_back_s: 90,
 };
 
 export const SAVE_KEY = 'cold-start.save.v1';

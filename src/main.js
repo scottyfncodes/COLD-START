@@ -9,11 +9,11 @@ import { createSim } from './game/sim.js';
 import { buy } from './game/economy.js';
 import { fillOrder } from './game/orders.js';
 import { CAREER_KEY, deserializeCareer, serializeCareer, fileLease, allowance } from './game/career.js';
-import { advanceStory, recordCurio } from './game/story.js';
+import { advanceStory, recordCurio, recordCommendations } from './game/story.js';
 import { globalTemp, freeze01 } from './game/climate.js';
 import { loadAssets } from './render/assets.js';
 import { createView } from './render/view.js';
-import { createPace } from './render/pace.js';
+import { createPace, createStride } from './render/pace.js';
 import { createInput } from './input/input.js';
 import { createAudio } from './audio/audio.js';
 import { createUi } from './ui/ui.js';
@@ -90,10 +90,7 @@ async function boot() {
     const fresh = fileLease(career, state);
     if (!fresh.length && career.leases === before) return;
     writeStore(CAREER_KEY, serializeCareer(career));
-    for (const c of fresh) {
-      const entry = { from: `Commendation: ${c.name}`, text: `The citation reads: “${c.text}” Entered on your service record.`, at: state.clock, kind: 'find' };
-      state.log.push(entry); ui.say(entry);
-    }
+    if (fresh.length) ui.say(recordCommendations(state, fresh));
   }
 
   function start() {
@@ -173,12 +170,12 @@ async function boot() {
   }
 
   // a machine that cannot keep up is given a smaller picture, not a slower game
-  const pace = createPace();
+  const pace = createPace(), stride = createStride();
 
   let last = performance.now(), acc = 0, raf = 0, simMs = 0;
   function frame(now) {
     raf = requestAnimationFrame(frame);
-    const ms = now - last, dt = Math.min(0.1, ms / 1000);
+    const ms = now - last, dt = stride(ms);
     last = now;
     if (!paused) {
       const scale = pace(ms);

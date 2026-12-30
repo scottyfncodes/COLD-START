@@ -86,7 +86,7 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 .title-head { display: grid; gap: var(--s-2); }
 .logo { font-family: var(--display); font-weight: 700; font-size: clamp(72px, 23vw, 150px); line-height: 0.82; letter-spacing: -0.01em; text-transform: uppercase; display: flex; flex-direction: column; margin-top: var(--s-2); text-shadow: 0 2px 0 rgba(13, 19, 24, 0.35); }
 .logo span:last-child { color: var(--primary); }
-.tagline { font-family: var(--display); font-weight: 600; font-size: 17px; letter-spacing: 0.08em; white-space: nowrap; text-transform: uppercase; margin-top: var(--s-3); text-shadow: 0 1px 8px rgba(13, 19, 24, 0.6); }
+.tagline { font-family: var(--display); font-weight: 600; font-size: 17px; letter-spacing: 0.08em; white-space: nowrap; text-transform: uppercase; margin-top: var(--s-3); text-shadow: 0 1px 2px rgba(13, 19, 24, 0.75), 0 0 14px rgba(13, 19, 24, 0.6); }
 .title-foot { display: grid; gap: var(--s-3); width: min(440px, 100%); }
 .status { display: grid; gap: var(--s-1); }
 .status > div { display: flex; justify-content: space-between; gap: var(--s-4); border-bottom: 1px dashed var(--line); padding: var(--s-1) 0; }
@@ -123,7 +123,7 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 /* No boxes over the dig: the readouts sit in the dark at the top of the shaft, and the dark is the scrim. */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #hud::before { content: ""; position: absolute; inset: 0 0 auto; height: calc(150px + var(--safe-t)); background: linear-gradient(180deg, rgba(5, 8, 11, 0.94) 0%, rgba(5, 8, 11, 0.78) 48%, rgba(5, 8, 11, 0) 100%); }
-#hud[data-mode="camp"]::before { height: calc(112px + var(--safe-t)); }
+#hud[data-mode="camp"]::before { height: calc(190px + var(--safe-t)); }
 .hud-top { position: absolute; top: calc(var(--s-3) + var(--safe-t)); left: calc(var(--s-4) + var(--safe-l)); right: calc(var(--s-4) + var(--safe-r)); display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--s-4); max-width: 620px; }
 .readout { position: relative; display: grid; gap: 3px; min-width: 0; align-content: start; background: none; border: 0; }
 .readout .value { font-family: var(--display); font-weight: 700; font-size: 26px; line-height: 34px; letter-spacing: 0.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -151,7 +151,7 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 .objective { position: absolute; top: calc(var(--s-3) + var(--safe-t) + 58px); left: calc(var(--s-2) + var(--safe-l)); max-width: min(560px, calc(100% - 2 * var(--s-2))); min-height: 44px; padding: 0 var(--s-2); border: 0; background: none; text-align: left; display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 0 var(--s-2); cursor: pointer; }
 .objective::before { content: ""; flex: 0 0 auto; width: 8px; height: 8px; background: var(--primary); transform: rotate(45deg); margin: 0 2px; }
 .objective strong { font-family: var(--display); font-weight: 700; font-size: 17px; line-height: 1.15; letter-spacing: 0.05em; text-transform: uppercase; text-shadow: 0 1px 6px rgba(5, 8, 11, 0.9); }
-.objective .memo { flex: 1 0 100%; padding-left: 20px; font-size: 12px; color: #c6d0d3; overflow: hidden; max-height: 0; opacity: 0; transition: max-height 260ms ease, opacity 200ms; text-shadow: 0 1px 5px rgba(5, 8, 11, 1), 0 0 2px rgba(5, 8, 11, 1); }
+.objective .memo { flex: 1 0 100%; padding-left: 20px; padding-right: max(0px, calc(100% - 20px - 45ch)); font-size: 12px; color: #c6d0d3; overflow: hidden; max-height: 0; opacity: 0; transition: max-height 260ms ease, opacity 200ms; text-shadow: 0 1px 5px rgba(5, 8, 11, 1), 0 0 2px rgba(5, 8, 11, 1); }
 .objective.open .memo { max-height: 72px; opacity: 1; }
 .objective.changed strong { animation: flag 900ms ease-out; }
 @keyframes flag { 0% { color: var(--primary); } }
@@ -189,8 +189,9 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 
 /* On a phone the camp sheet takes the lower screen: the readouts step aside so the camp itself shows. */
 @media (max-width: 759px) {
+  #hud[data-mode="camp"]::before { height: calc(96px + var(--safe-t)); background: linear-gradient(180deg, rgba(5, 8, 11, 0.8) 0%, rgba(5, 8, 11, 0.62) 50%, rgba(5, 8, 11, 0) 100%); }
   #hud[data-mode="camp"] .hud-top { display: none; }
-  #hud[data-mode="camp"] .objective { top: calc(var(--s-2) + var(--safe-t)); }
+  #hud[data-mode="camp"] .objective, #hud[data-mode="camp"] .radio { top: calc(var(--s-2) + var(--safe-t)); }
 }
 
 #btn-menu { position: absolute; left: calc(var(--s-3) + var(--safe-l)); bottom: calc(var(--s-3) + var(--safe-b)); }
@@ -219,6 +220,7 @@ h2 { font-family: var(--display); font-weight: 700; font-size: var(--t-xl); line
 .sheet-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s-3); padding: var(--s-3) calc(var(--s-4) + var(--safe-r)) var(--s-2) calc(var(--s-4) + var(--safe-l)); }
 .tabs { display: flex; gap: var(--s-1); }
 .tab { min-height: 44px; min-width: 44px; padding: 0 var(--s-2); background: none; border: 0; border-bottom: 2px solid transparent; font-family: var(--display); font-weight: 700; font-size: var(--t-md); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); cursor: pointer; }
+.tab[data-unread]::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--primary); vertical-align: middle; }
 .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--primary); }
 .stores { display: flex; gap: var(--s-2); padding: 0 calc(var(--s-4) + var(--safe-r)) var(--s-3) calc(var(--s-4) + var(--safe-l)); overflow-x: auto; scrollbar-width: none; }
 .stores::-webkit-scrollbar { display: none; }

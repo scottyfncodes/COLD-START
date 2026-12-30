@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WORLD, FEEL, ECONOMY, HAZARD, PACK_SIZES, FLOW, PLUNGE } from '../../src/game/config.js';
 import { M } from '../../src/game/materials.js';
-import { newState, packCount } from '../../src/game/state.js';
+import { smeltTime, newState, packCount } from '../../src/game/state.js';
 import { createSim } from '../../src/game/sim.js';
 
 const W = WORLD.width;
@@ -164,6 +164,13 @@ test('the furnace smelts unattended while it has coal', () => {
   run(sim, NONE, ECONOMY.smelt_s * 4);
   assert.equal(s.stores.steel, 5, 'one more on the last of the fuel, then it stalls');
   assert.equal(s.stores.iron, 2);
+});
+
+test('a furnace with a backlog burns hotter, and a few pieces take as long as they always did', () => {
+  const s = blank(); s.built.furnace = true;
+  s.stores.iron = ECONOMY.draw_from; assert.equal(smeltTime(s), ECONOMY.smelt_s);
+  s.stores.copper = ECONOMY.draw_ore; assert.equal(smeltTime(s), ECONOMY.smelt_s / 2);
+  s.stores.copper = 500; assert.equal(smeltTime(s), ECONOMY.smelt_s / (1 + ECONOMY.draw_max), 'and there is a limit');
 });
 
 test('water blocks the digger until the pump has drained it', () => {
