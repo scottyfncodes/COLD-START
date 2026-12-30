@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { WORLD } from '../game/config.js';
 import { signTexture, softDot } from './textures.js';
 import { aim } from './rig.js';
+import { furnaceDraw } from '../game/state.js';
+import { createHarbour, SHORE_Z } from './harbour.js';
 
 const W = WORLD.width;
 const SUN_DIR = new THREE.Vector3(0.55, 0.2, -0.8).normalize();
@@ -100,14 +102,23 @@ function seaMaterial(assets, fog) {
     uniforms: {
       uTile: { value: sea.tile_size_m }, uFps: { value: sea.fps }, uFrames: { value: sea.frames },
       uNormals: { value: assets.oceanNormals }, uFloes: { value: assets.oceanFoam },
-      uTime: { value: 0 }, uFreeze: { value: 0 }, uSun: { value: SUN_DIR },
+      uTime: { value: 0 }, uFreeze: { value: 0 }, uSun: { value: SUN_DIR }, uShore: { value: SHORE_Z },
+      uIce: { value: 0 }, uBroken: { value: 0 }, uTown: { value: 1 }, uSpring: { value: 0 },      // metres of ice, how far it has come apart, and the lights on it
       uFogColor: { value: fog.color }, uFogNear: { value: 60 }, uFogFar: { value: 520 }, uSunColor: { value: new THREE.Color() },
     },
     vertexShader: `varying vec3 vWorld; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
-      uniform sampler2D uNormals, uFloes; uniform float uTime, uFreeze, uFogNear, uFogFar, uTile, uFps, uFrames; uniform vec3 uSun, uFogColor, uSunColor;
+      uniform sampler2D uNormals, uFloes; uniform float uTime, uFreeze, uFogNear, uFogFar, uTile, uFps, uFrames, uShore, uIce, uBroken, uTown, uSpring; uniform vec3 uSun, uFogColor, uSunColor;
       varying vec3 vWorld;
       vec3 frameAt(sampler2D t, vec2 uv, float f){ float col = mod(f, 6.0), row = floor(f / 6.0); return texture2D(t, (fract(uv) * 0.96 + 0.02 + vec2(col, 5.0 - row)) / 6.0).rgb; }
+      float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
+      // ice cut into plates: how near the crack is, and which plate this is
+      vec2 plates(vec2 p){
+        vec2 i = floor(p), f = fract(p); float a = 9.0, b = 9.0, id = 0.0;
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(float(x), float(y)), o = vec2(h2(i + g), h2(i + g + 41.0)); float d = length(g + o - f); if (d < a) { b = a; a = d; id = h2(i + g + 7.0); } else if (d < b) b = d; }
+        return vec2(b - a, id);
+      }
       void main(){
         vec2 uv = vWorld.xz / uTile;
         float f = uTime * uFps; float f0 = mod(floor(f), uFrames), f1 = mod(f0 + 1.0, uFrames);
@@ -115,18 +126,42 @@ function seaMaterial(assets, fog) {
         n = normalize(vec3(n.x, n.z * 0.6, n.y));
         vec3 view = normalize(cameraPosition - vWorld);
         float fres = pow(1.0 - max(dot(view, vec3(0.0, 1.0, 0.0)), 0.0), 3.0);
-        vec3 water = mix(vec3(0.045, 0.11, 0.15), uFogColor * 0.9, 0.25 + fres * 0.6);
+        // dark enough that ice on it can be seen from the camp to be ice
+        vec3 water = mix(mix(vec3(0.010, 0.040, 0.070), vec3(0.030, 0.150, 0.215), uSpring), uFogColor * mix(vec3(0.42), vec3(0.30, 0.52, 0.66), uSpring), 0.04 + fres * 0.26);
         float glint = pow(max(dot(reflect(-uSun, n), view), 0.0), 90.0);
         water += uSunColor * glint * 1.6 * (1.0 - uFreeze * 0.7);
-        water += (n.x + n.z) * 0.03;
-        // ice grows from floes into a sheet as the freeze advances
-        float floe = frameAt(uFloes, vWorld.xz / 70.0, 3.0).r * 0.6 + frameAt(uFloes, vWorld.xz / 23.0 + 0.3, 11.0).r * 0.4;
-        float cover = smoothstep(1.02 - uFreeze * 1.25, 1.1 - uFreeze * 1.25, floe + 0.12);
-        vec3 ice = mix(vec3(0.70, 0.80, 0.86), vec3(0.93, 0.96, 0.98), floe);
-        float edge = smoothstep(0.0, 0.5, cover) * (1.0 - smoothstep(0.5, 1.0, cover));
-        vec3 c = mix(water, ice, cover) + edge * 0.12;
+        water += (n.x + n.z) * 0.05;
+        // the town's lights, lying on the water towards whoever is looking
+        if (uTown > 0.01 && vWorld.z < -32.0 && vWorld.z > -90.0) {
+          float az = (vWorld.x - cameraPosition.x) / (cameraPosition.z - vWorld.z) + n.x * 0.004, lamps = 0.0;
+          for (int i = 0; i < 6; i++) { float d = (az - (-22.0 + float(i) * 3.4 - cameraPosition.x) / (cameraPosition.z + 57.0)) * 260.0; lamps += exp(-d * d); }
+          water += vec3(1.0, 0.52, 0.18) * lamps * uTown * 0.34 * smoothstep(-32.0, -50.0, vWorld.z) * smoothstep(-0.25, 0.35, n.z + n.x * 0.6);
+        }
+        vec3 c = water;
+        // ice: out from the shore, with a ragged edge that has already let go of a few pieces
+        float out_ = uShore - vWorld.z;
+        if (uIce > 0.0 && uBroken < 1.0 && out_ < uIce + 6.0) {
+          float ragged = (vnoise(vWorld.xz * 0.42) - 0.5) * 7.0 + (vnoise(vWorld.xz * 1.3) - 0.5) * 3.0;
+          float cover = smoothstep(0.6, -0.6, out_ - uIce + ragged * min(1.0, uIce / 8.0));
+          // when the heat comes back it goes the other way: cracks, then floes, then water
+          if (uBroken > 0.0 && cover > 0.0) {
+            vec2 cell = plates(vWorld.xz * vec2(0.30, 0.42) + vec2(uTime * 0.012 * uBroken, 0.0));
+            cover *= 1.0 - smoothstep(0.0, 0.05, uBroken) * smoothstep(0.02 + uBroken * 0.34, uBroken * 0.26, cell.x);
+            cover *= 1.0 - smoothstep(0.35, 1.0, uBroken) * step(cell.y, 0.45 + 0.55 * smoothstep(0.8, 1.0, uBroken));
+          }
+          if (cover > 0.0) {
+            // lit by the same low sky as the snow, a little paler than it, with the sun lying along it
+            float floe = frameAt(uFloes, vWorld.xz / 70.0, 3.0).r * 0.6 + frameAt(uFloes, vWorld.xz / 23.0 + 0.3, 11.0).r * 0.4;
+            vec3 ice = mix(vec3(0.30, 0.42, 0.60), vec3(0.50, 0.60, 0.74), smoothstep(0.25, 0.75, floe + (vnoise(vWorld.xz * vec2(0.05, 0.5)) - 0.5) * 0.7));
+            ice += uSunColor * pow(max(dot(reflect(-uSun, vec3(0.0, 1.0, 0.0)), view), 0.0), 14.0) * 0.16;
+            // where it has been skated on, swept and cracked
+            if (out_ < 40.0) ice *= 1.0 - 0.30 * smoothstep(0.05, 0.0, plates(vWorld.xz * vec2(0.13, 0.16) + 4.0).x) * smoothstep(40.0, 25.0, out_);
+            float edge = smoothstep(0.0, 0.5, cover) * (1.0 - smoothstep(0.5, 1.0, cover));
+            c = mix(water, ice, cover) + edge * 0.12;
+          }
+        }
         float dist = length(cameraPosition - vWorld);
-        c = mix(c, uFogColor, smoothstep(uFogNear, uFogFar, dist));
+        c = mix(c, uFogColor, smoothstep(uFogNear + 25.0, uFogFar * 1.25, dist));
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -200,8 +235,8 @@ export function createSurface(scene, assets, fx, rig) {
   groundMat.normalMap.repeat.set(1, 1);
   groundMat.normalScale.set(0.18, 0.18);
   const groundUv = (geo, sx, sz) => { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * sx, uv.getY(i) * sz); return geo; };
-  const backGround = new THREE.Mesh(groundUv(new THREE.PlaneGeometry(700, 40), 35, 2), groundMat);
-  backGround.rotation.x = -Math.PI / 2; backGround.position.set(0, 0, -20.5);
+  const backGround = new THREE.Mesh(groundUv(new THREE.PlaneGeometry(700, -SHORE_Z - 0.5), 35, 1.35), groundMat);
+  backGround.rotation.x = -Math.PI / 2; backGround.position.set(0, 0, (SHORE_Z - 0.5) / 2);
   group.add(backGround);
   for (const dir of [-1, 1]) {
     const shoulder = new THREE.Mesh(groundUv(new THREE.PlaneGeometry(345, 1), 17, 0.05), groundMat);
@@ -216,7 +251,7 @@ export function createSurface(scene, assets, fx, rig) {
   // Sea: a flat sheet to the horizon plus the modelled swell near the shore, both on the same shader.
   const seaMat = seaMaterial(assets, scene.fog);
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(1600, 900), seaMat);
-  sea.rotation.x = -Math.PI / 2; sea.position.set(0, -0.6, -490);
+  sea.rotation.x = -Math.PI / 2; sea.position.set(0, -0.6, SHORE_Z + 1 - 450);
   group.add(sea);
   const swells = [];
   if (assets.oceanTile) {
@@ -228,16 +263,16 @@ export function createSurface(scene, assets, fx, rig) {
   }
   // shoreline: the ground drops to the water
   const shore = new THREE.Mesh(new THREE.PlaneGeometry(700, 3), groundMat);
-  shore.rotation.x = -Math.PI / 2 + 0.2; shore.position.set(0, -0.3, -41.9);
+  shore.rotation.x = -Math.PI / 2 + 0.2; shore.position.set(0, -0.3, SHORE_Z - 1.4);
   group.add(shore);
 
   // Trees: a few round the camp, and the rest of the wood behind them going off into the haze.
-  const wood = forest([[-9.5, -7, 1.35], [-7.0, -9, 1.5], [-12, -12, 1.8], [8.4, -8, 1.45], [11, -11, 1.8], [-4.6, -12, 1.25], [13.5, -6.5, 1.3], [-15, -5.5, 1.4], [6.6, -13, 1.2],
+  const wood = forest([[-9.5, -7, 1.35], [-7.0, -9, 1.5], [-12, -12, 1.8], [8.4, -8, 1.45], [11, -11, 1.8], [15.5, -12, 1.25], [13.5, -6.5, 1.3], [-15, -5.5, 1.4], [6.6, -13, 1.2],
     ...Array.from({ length: 58 }, (_, i) => {
       const r = (n) => { const v = Math.sin((i + 1) * n) * 43758.5; return v - Math.floor(v); };
-      const z = -17 - r(12.98) * 21, x = (r(78.2) - 0.5) * (50 - z * 1.6);
-      // a gap in it, where the sun goes down
-      return [x, z, (0.95 + r(37.7) * 0.75) * (Math.abs(x + z * 0.05) < 4.5 ? 0.45 : 1)];
+      const z = -13 - r(12.98) * 12.5, x = (r(78.2) - 0.5) * (56 - z * 1.7);
+      // a gap in it, for the harbour: the town, the ferry and the sun going down
+      return [x > -17 && x < 4.6 ? x + (x < -6 ? -17 : 17) : x, z, 0.95 + r(37.7) * 0.75];
     })]);
   group.add(wood.group);
 
@@ -374,6 +409,8 @@ export function createSurface(scene, assets, fx, rig) {
   tap.visible = false;
   group.add(tap);
 
+  const harbour = createHarbour(group, seaMat, fx);
+
   // Snow: a far field over the camp and a few large near flakes that cross the lens.
   const dot = softDot();
   const snowLayer = (count, size, zNear, zFar) => {
@@ -428,8 +465,11 @@ export function createSurface(scene, assets, fx, rig) {
       if (panel.material.map !== boardMap) { panel.material.map = boardMap; panel.material.needsUpdate = true; }
       for (const [m, k] of pools) m.material.opacity = k * (1 - spring * 0.8);
 
+      harbour.update(dt, time, state, freeze, warmth, groundMat.color);
+
       // sea
-      seaMat.uniforms.uTime.value = time * (1 - freeze * 0.8);
+      seaMat.uniforms.uSpring.value = spring;
+      seaMat.uniforms.uTime.value = time;
       seaMat.uniforms.uFreeze.value = freeze;
       seaMat.uniforms.uSunColor.value.copy(sun.color);
       for (const s of swells) s.scale.y = 0.5 * Math.max(0.02, 1 - freeze * 1.4);
@@ -453,17 +493,17 @@ export function createSurface(scene, assets, fx, rig) {
 
       // machines
       furnace.visible = built.furnace; pump.visible = built.pump; hopper.visible = built.lift; tap.visible = built.tap;
-      const firing = built.furnace && state.furnace.job;
-      mouthMat.emissiveIntensity = firing ? 2.0 + Math.sin(time * 9) * 0.5 : 0.25;
+      const firing = built.furnace && state.furnace.job, draw = firing ? furnaceDraw(state) : 0;      // 1 to 3: how full it is
+      mouthMat.emissiveIntensity = firing ? 1.4 + draw * 0.6 + Math.sin(time * 9) * 0.5 : 0.25;
       // up here the two shared lights are the furnace mouth and the lamps, with the heat tap's on top of theirs
       if (visible) {
-        aim(rig[0], '#ff7a2a', 7, 1.6, furnaceGlowAt.x, furnaceGlowAt.y, furnaceGlowAt.z, firing ? 5 + Math.sin(time * 9) * 1.2 : 0);
+        aim(rig[0], '#ff7a2a', 7, 1.6, furnaceGlowAt.x, furnaceGlowAt.y, furnaceGlowAt.z, firing ? 3.4 + draw * 1.8 + Math.sin(time * 9) * 1.2 : 0);
         aim(rig[1], '#ffa75a', 13, 1.3, -1.2 - warmth * 1.8, 2.9, 0.9, (13 + warmth * 6) * (1 - spring * 0.6));
       }
       smokeT -= dt;
       if (smokeT <= 0) {
         smokeT = 0.28;
-        if (firing) fx.puff(furnace.position.x + 0.35, 4.1, '#3c3a3c', 1, 1.6, furnace.position.z);
+        if (firing) fx.puff(furnace.position.x + 0.35, 4.1, '#3c3a3c', Math.round(draw), 1.3 + draw * 0.3, furnace.position.z);
         fx.puff(office.position.x - 1.2, 2.9, '#9aa2a8', 1, 0.9, office.position.z);
         if (built.tap) for (let i = 0; i < 2; i++) fx.puff(-5.3 + Math.random() * 2, 1.2, '#e9eef0', 1, 1.2, -3.2);
       }

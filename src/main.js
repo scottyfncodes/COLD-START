@@ -9,7 +9,7 @@ import { createSim } from './game/sim.js';
 import { buy } from './game/economy.js';
 import { fillOrder } from './game/orders.js';
 import { CAREER_KEY, deserializeCareer, serializeCareer, fileLease, allowance } from './game/career.js';
-import { advanceStory, recordCurio } from './game/story.js';
+import { advanceStory, recordCurio, recordCommendations } from './game/story.js';
 import { globalTemp, freeze01 } from './game/climate.js';
 import { loadAssets } from './render/assets.js';
 import { createView } from './render/view.js';
@@ -90,10 +90,7 @@ async function boot() {
     const fresh = fileLease(career, state);
     if (!fresh.length && career.leases === before) return;
     writeStore(CAREER_KEY, serializeCareer(career));
-    for (const c of fresh) {
-      const entry = { from: `Commendation: ${c.name}`, text: `The citation reads: “${c.text}” Entered on your service record.`, at: state.clock, kind: 'find' };
-      state.log.push(entry); ui.say(entry);
-    }
+    if (fresh.length) ui.say(recordCommendations(state, fresh));
   }
 
   function start() {

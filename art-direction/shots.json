@@ -16,5 +16,11 @@
   "wait_for": {"js": "window.__game.state === 'incident'", "timeout_ms": 15000}},
  {"id": "results", "name": "Phase One report", "kind": "results",
   "steps": [{"selector": "#btn-start"}, {"eval": "window.__game.debug.scene('report')"}],
-  "wait_for": {"selector": "#report[data-open]", "timeout_ms": 15000}}
+  "wait_for": {"selector": "#report[data-open]", "timeout_ms": 15000}},
+ {"id": "frozen-harbour", "name": "The harbour frozen over, seen from the camp", "kind": "moment", "moment": "frozen-harbour",
+  "steps": [{"selector": "#btn-start"}, {"eval": "window.__game.debug.scene('works')"}], "sequence": {"after_ms": 1500},
+  "wait_for": {"selector": "#camp[data-open]", "timeout_ms": 15000}},
+ {"id": "everyone-out", "name": "The core is running and everybody is out", "kind": "moment", "moment": "everyone-out",
+  "steps": [{"selector": "#btn-start"}, {"eval": "window.__game.debug.scene('spring')"}], "sequence": {"after_ms": 1500},
+  "wait_for": {"js": "window.__game.state === 'camp'", "timeout_ms": 15000}}
 ]}

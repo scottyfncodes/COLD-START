@@ -103,6 +103,7 @@ export function play(seed, { maxSeconds = 3 * 3600, until = 'tap', from = null }
       else if (hot && rt.heat > 0.6) input.hoist = true;                    // out of relays: go and get more
       else if (rt.cy < 0 && (packCount(state) > 0 || blocked)) input.hoist = true;
       else if (full || blocked) input.hoist = true;
+      else if (forage && NEEDED.some((id) => canBuy(state, CATALOGUE.find((c) => c.id === id)))) input.hoist = true;      // the bucket line has sent up enough
       else {
         // on the way down it takes ore it can reach without climbing: going back up for ore it has passed
         // is how a bot ends up pacing the same two metres
